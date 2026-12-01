@@ -76,6 +76,15 @@ public class ApiController {
         }
         List<Document> documents = documentRepository.findByStudentNo(user.getStudentNo());
         List<UniformOrder> uniforms = uniformOrderRepository.findByStudentNo(user.getStudentNo());
+        List<com.campusflow.model.PeInventory> peInventory = peInventoryRepository.findAll();
+        // Build PE stock view: per-item per-size counts
+        Map<String, Map<String, Integer>> peStockMap = new java.util.HashMap<>();
+        for (com.campusflow.model.PeInventory pi : peInventory) {
+            String item = pi.getItem();
+            String size = pi.getSize();
+            Integer quantity = pi.getQuantity();
+            peStockMap.computeIfAbsent(item, k -> new java.util.HashMap<>()).put(size, quantity != null ? quantity : 0);
+        }
         Map<String, Object> response = new java.util.HashMap<>();
         response.put("student", student);
         response.put("documents", documents);
@@ -93,6 +102,31 @@ public class ApiController {
         summary.put("pending_documents", (int) (documents.stream().filter((d) -> !"ready".equals(d.getStatus()) && !"claimed".equals(d.getStatus())).count()));
         summary.put("pending_uniforms", (int) (uniforms.stream().filter((u) -> !"ready".equals(u.getStatus()) && !"claimed".equals(u.getStatus())).count()));
         response.put("summary", summary);
+        // Build PE stock data for student home page
+        List<Map<String, Object>> peStock = new java.util.ArrayList<>();
+        for (Map.Entry<String, Map<String, Integer>> itemEntry : peStockMap.entrySet()) {
+            String item = itemEntry.getKey();
+            Map<String, Integer> sizes = itemEntry.getValue();
+            int total = sizes.values().stream().mapToInt(Integer::intValue).sum();
+            int availableCount = (int) sizes.keySet().stream().filter(k -> sizes.get(k) > 0).count();
+            List<Map<String, Object>> sizeList = new java.util.ArrayList<>();
+            for (Map.Entry<String, Integer> sizeEntry : sizes.entrySet()) {
+                sizeList.add(Map.of("size", sizeEntry.getKey(), "quantity", sizeEntry.getValue(), "available", sizeEntry.getValue() > 0, "low", sizeEntry.getValue() > 0 && sizeEntry.getValue() <= 3));
+            }
+            String sizeRange = switch (item) {
+                case "Pants" -> "S–3XL";
+                case "Shirt" -> "XS–3XL";
+                default -> "S–3XL";
+            };
+            peStock.add(Map.of(
+                "item", item,
+                "size_range", sizeRange,
+                "total_quantity", total,
+                "available_count", availableCount,
+                "sizes", sizeList
+            ));
+        }
+        response.put("pe_stock", peStock);
         return ResponseEntity.ok(response);
     }
 
