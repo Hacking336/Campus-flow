@@ -17,9 +17,10 @@ public class UniformOrderRepository {
     }
 
     public List<UniformOrder> findByStudentNo(String studentNo) {
-        String sql = "SELECT student_no, category, item, size, status, tailoring_status, date_ordered, time_ordered, remarks, encoded_by, updated_by, created_at, updated_at FROM uniform_orders WHERE student_no = ? ORDER BY created_at DESC";
+        String sql = "SELECT id, student_no, category, item, size, status, tailoring_status, date_ordered, time_ordered, remarks, encoded_by, updated_by, created_at, updated_at FROM uniform_orders WHERE student_no = ? ORDER BY created_at DESC";
         return jdbcTemplate.query(sql, new Object[]{studentNo}, (rs, rowNum) -> {
             UniformOrder order = new UniformOrder();
+            order.setId(rs.getInt("id"));
             order.setStudentNo(rs.getString("student_no"));
             order.setCategory(rs.getString("category"));
             order.setItem(rs.getString("item"));

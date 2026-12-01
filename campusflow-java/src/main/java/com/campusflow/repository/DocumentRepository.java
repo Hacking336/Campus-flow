@@ -17,9 +17,10 @@ public class DocumentRepository {
     }
 
     public List<Document> findByStudentNo(String studentNo) {
-        String sql = "SELECT student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at FROM documents WHERE student_no = ? ORDER BY created_at DESC";
+        String sql = "SELECT id, student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at FROM documents WHERE student_no = ? ORDER BY created_at DESC";
         return jdbcTemplate.query(sql, new Object[]{studentNo}, (rs, rowNum) -> {
             Document doc = new Document();
+            doc.setId(rs.getInt("id"));
             doc.setStudentNo(rs.getString("student_no"));
             doc.setDocType(rs.getString("doc_type"));
             doc.setStatus(rs.getString("status"));
@@ -73,25 +74,34 @@ public class DocumentRepository {
     }
 
     public Document save(Document document) {
-        String sql = "INSERT INTO documents (id, student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                     "ON CONFLICT(id) DO UPDATE SET status = ?, date_ready = ?, updated_by = ?, updated_at = ?";
-        jdbcTemplate.update(sql,
-                document.getId(),
-                document.getStudentNo(),
-                document.getDocType(),
-                document.getStatus(),
-                document.getDateRequested(),
-                document.getDateReady(),
-                document.getRemarks(),
-                document.getEncodedBy(),
-                document.getUpdatedBy(),
-                document.getCreatedAt(),
-                document.getUpdatedAt(),
-                document.getStatus(),
-                document.getDateReady(),
-                document.getUpdatedBy(),
-                document.getUpdatedAt());
+        if (document.getId() > 0) {
+            String sql = "UPDATE documents SET student_no = ?, doc_type = ?, status = ?, date_requested = ?, date_ready = ?, remarks = ?, encoded_by = ?, updated_by = ?, updated_at = ? WHERE id = ?";
+            jdbcTemplate.update(sql,
+                    document.getStudentNo(),
+                    document.getDocType(),
+                    document.getStatus(),
+                    document.getDateRequested(),
+                    document.getDateReady(),
+                    document.getRemarks(),
+                    document.getEncodedBy(),
+                    document.getUpdatedBy(),
+                    document.getUpdatedAt(),
+                    document.getId());
+        } else {
+            String sql = "INSERT INTO documents (student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            jdbcTemplate.update(sql,
+                    document.getStudentNo(),
+                    document.getDocType(),
+                    document.getStatus(),
+                    document.getDateRequested(),
+                    document.getDateReady(),
+                    document.getRemarks(),
+                    document.getEncodedBy(),
+                    document.getUpdatedBy(),
+                    document.getCreatedAt(),
+                    document.getUpdatedAt());
+        }
         return document;
     }
 
