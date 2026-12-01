@@ -1,5 +1,5 @@
 server:
-  port: 4318
+  port: ${PORT:4318}
 
 spring:
   datasource:

@@ -22,6 +22,15 @@ export function onUnauthorized(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
+export function getApiBase(): string {
+  // If VITE_API_BASE is set at build time (e.g. the Render backend URL),
+  // requests go straight to that host instead of the local dev proxy.
+  // Otherwise fall back to /api, which the Vite dev server proxies to localhost:4318.
+  const base = (import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
+  if (!base) return "/api";
+  return base.endsWith("/api") ? base : `${base}/api`;
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers);
@@ -30,7 +39,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, { ...options, headers });
+    response = await fetch(`${getApiBase()}${path}`, { ...options, headers });
   } catch {
     throw new ApiError("Cannot reach the server. Check that the app is running and try again.", 0);
   }
