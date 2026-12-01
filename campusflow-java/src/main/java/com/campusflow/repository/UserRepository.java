@@ -33,6 +33,23 @@ public class UserRepository {
         });
     }
 
+    public List<User> findAll() {
+        String sql = "SELECT username, password_hash, role, full_name, email, avatar, student_no, created_at, updated_at FROM users";
+        return jdbcTemplate.query(sql, (rs, rowNum) -> {
+            User user = new User();
+            user.setUsername(rs.getString("username"));
+            user.setPasswordHash(rs.getString("password_hash"));
+            user.setRole(rs.getString("role"));
+            user.setFullName(rs.getString("full_name"));
+            user.setEmail(rs.getString("email"));
+            user.setAvatar(rs.getString("avatar"));
+            user.setStudentNo(rs.getString("student_no"));
+            user.setCreatedAt(rs.getString("created_at"));
+            user.setUpdatedAt(rs.getString("updated_at"));
+            return user;
+        });
+    }
+
     public List<User> findByRole(String role) {
         String sql = "SELECT username, password_hash, role, full_name, email, avatar, student_no, created_at, updated_at FROM users WHERE role = ?";
         return jdbcTemplate.query(sql, new Object[]{role}, (rs, rowNum) -> {
