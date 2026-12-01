@@ -15,5 +15,5 @@ export default defineConfig({
     assetsDir: "assets",
     sourcemap: true,
   },
-  base: "/Campus-flow/",
+  base: process.env.VITE_BASE_PATH || "/",
 });
