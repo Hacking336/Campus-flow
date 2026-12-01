@@ -5924,3 +5924,17 @@ body {
     padding: 9px 8px;
   }
 }
+
+/* System logo from the CampusFlow brand asset */
+.brand-mark {
+  background: #000 url("/logo.jpg") contain no-repeat center !important;
+}
+.brand-mark > .brand-bar {
+  display: none;
+}
+:root[data-theme="dark"] .brand-mark {
+  background: #000 url("/logo.jpg") contain no-repeat center !important;
+}
+:root[data-theme="dark"] .brand-bar {
+  display: none !important;
+}
