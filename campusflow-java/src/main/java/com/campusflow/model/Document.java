@@ -1,6 +1,7 @@
 package com.campusflow.model;
 
 public class Document {
+    private int id;
     private String studentNo;
     private String docType;
     private String status;
@@ -14,6 +15,9 @@ public class Document {
 
     // Default constructor
     public Document() {}
+    public Document(int id) {
+        this.id = id;
+    }
 
     // Constructor with all fields
     public Document(String studentNo, String docType, String status, String dateRequested, String dateReady, String remarks, String encodedBy, String updatedBy, String createdAt, String updatedAt) {
@@ -30,6 +34,8 @@ public class Document {
     }
 
     // Getters and setters
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
     public String getStudentNo() { return studentNo; }
     public void setStudentNo(String studentNo) { this.studentNo = studentNo; }
     public String getDocType() { return docType; }

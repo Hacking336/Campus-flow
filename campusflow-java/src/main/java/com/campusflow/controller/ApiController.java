@@ -30,6 +30,9 @@ public class ApiController {
     @Autowired
     private UniformOrderRepository uniformOrderRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     // GET /api/health
     @GetMapping("/health")
     public ResponseEntity<?> health() {
@@ -132,10 +135,15 @@ public class ApiController {
 
     // === STUDENT ENDPOINTS ===
 
-    // GET /api/students
+    // GET /api/students?q=... - list students with optional filter
     @GetMapping("/students")
-    public ResponseEntity<List<Student>> getStudents() {
-        List<Student> students = studentRepository.findAll();
+    public ResponseEntity<List<Student>> getStudents(@RequestParam(value = "q", required = false) String q) {
+        List<Student> students;
+        if (q != null && !q.isBlank()) {
+            students = studentRepository.findByStudentNoContainingOrFullNameContainingOrProgramContaining(q, q, q);
+        } else {
+            students = studentRepository.findAll();
+        }
         return ResponseEntity.ok(students);
     }
 
@@ -188,6 +196,278 @@ public class ApiController {
         response.put("username", studentNo);
         response.put("has_account", 1);
         response.put("was_reset", false);
+        return ResponseEntity.ok(response);
+    }
+
+    // POST /api/students/import - CSV student import (registrar/admin only)
+    @PostMapping("/students/import")
+    public ResponseEntity<?> importStudents(@RequestBody Map<String, Object> body, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null || (!"admin".equals(user.getRole()) && !"registrar".equals(user.getRole()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        String csv = (String) body.get("csv");
+        if (csv == null || csv.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "CSV data is required."));
+        }
+        boolean createAccounts = Boolean.valueOf(String.valueOf(body.getOrDefault("create_accounts", true)));
+        String defaultPassword = (String) body.getOrDefault("default_password", "Campus123");
+        if (defaultPassword == null || defaultPassword.length() < 6) {
+            defaultPassword = "Campus123";
+        }
+
+        // Parse CSV rows
+        String[] lines = csv.split("\r?\n");
+        List<String[]> rows = new java.util.ArrayList<>();
+        for (String line : lines) {
+            if (line.trim().isEmpty()) continue;
+            String[] cells = line.split(",");
+            rows.add(cells);
+        }
+        if (rows.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "No data rows found."));
+        }
+
+        // Determine if first row is header
+        String[] header = rows.get(0);
+        List<String[]> dataRows = new java.util.ArrayList<>();
+        boolean hasHeader = header.length >= 6 && (header[0].trim().toLowerCase().contains("student_no") || header[0].trim().toLowerCase().contains("student_number"));
+        if (hasHeader) {
+            for (int i = 1; i < rows.size(); i++) {
+                dataRows.add(rows.get(i));
+            }
+        } else {
+            dataRows = rows;
+        }
+
+        int created = 0;
+        int updated = 0;
+        int accountsCreated = 0;
+        List<String> importErrors = new java.util.ArrayList<>();
+        String now = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now());
+
+        for (int i = 0; i < dataRows.size(); i++) {
+            String[] cells = dataRows.get(i);
+            String studentNo = cells.length > 0 ? cells[0].trim() : "";
+            String fullName = cells.length > 1 ? cells[1].trim() : "";
+            String program = cells.length > 2 ? cells[2].trim() : "";
+            String yearLevel = cells.length > 3 ? cells[3].trim() : "";
+            String section = cells.length > 4 ? cells[4].trim() : "";
+            String email = cells.length > 5 ? cells[5].trim() : "";
+
+            if (studentNo.isEmpty() || fullName.isEmpty()) {
+                importErrors.add("Line " + (i + 2) + ": student_no and full_name are required.");
+                continue;
+            }
+
+            // Check if student already exists
+            Student existingStudent = studentRepository.findByStudentNo(studentNo);
+            if (existingStudent != null) {
+                // Update existing student
+                existingStudent.setFullName(fullName);
+                existingStudent.setProgram(program.isEmpty() ? null : program);
+                existingStudent.setYearLevel(yearLevel.isEmpty() ? null : yearLevel);
+                existingStudent.setSection(section.isEmpty() ? null : section);
+                existingStudent.setEmail(email.isEmpty() ? null : email);
+                existingStudent.setUpdatedAt(now);
+                studentRepository.save(existingStudent);
+                updated++;
+                // Update or create user account
+                Boolean userExists = userRepository.existsByUsername(studentNo);
+                if (createAccounts && userExists != null && userExists) {
+                    User existingUser = userRepository.findByUsername(studentNo);
+                    if (existingUser != null) {
+                        existingUser.setFullName(fullName);
+                        existingUser.setEmail(email.isEmpty() ? null : email);
+                        existingUser.setUpdatedAt(now);
+                        userRepository.save(existingUser);
+                    }
+                } else if (createAccounts) {
+                    User newUser = new User();
+                    newUser.setUsername(studentNo);
+                    newUser.setFullName(fullName);
+                    newUser.setRole("student");
+                    newUser.setPasswordHash(defaultPassword);
+                    newUser.setEmail(email.isEmpty() ? null : email);
+                    newUser.setCreatedAt(now);
+                    newUser.setUpdatedAt(now);
+                    userRepository.save(newUser);
+                    accountsCreated++;
+                }
+            } else {
+                // Create new student
+                Student newStudent = new Student();
+                newStudent.setStudentNo(studentNo);
+                newStudent.setFullName(fullName);
+                newStudent.setProgram(program.isEmpty() ? null : program);
+                newStudent.setYearLevel(yearLevel.isEmpty() ? null : yearLevel);
+                newStudent.setSection(section.isEmpty() ? null : section);
+                newStudent.setEmail(email.isEmpty() ? null : email);
+                newStudent.setCreatedAt(now);
+                newStudent.setUpdatedAt(now);
+                studentRepository.save(newStudent);
+                created++;
+                // Create user account if requested
+                if (createAccounts) {
+                    Boolean userExists = userRepository.existsByUsername(studentNo);
+                    if (userExists == null || !userExists) {
+                        User newUser = new User();
+                        newUser.setUsername(studentNo);
+                        newUser.setFullName(fullName);
+                        newUser.setRole("student");
+                        newUser.setPasswordHash(defaultPassword);
+                        newUser.setEmail(email.isEmpty() ? null : email);
+                        newUser.setCreatedAt(now);
+                        newUser.setUpdatedAt(now);
+                        userRepository.save(newUser);
+                        accountsCreated++;
+                    }
+                }
+            }
+        }
+
+        Map<String, Object> response = new java.util.HashMap<>();
+        response.put("created", created);
+        response.put("updated", updated);
+        response.put("accounts_created", accountsCreated);
+        response.put("errors", importErrors);
+        response.put("default_password", createAccounts ? defaultPassword : null);
+        return ResponseEntity.status(201).body(response);
+    }
+
+    // PATCH /api/students/{studentNo} - update student (admin can rename, student can edit own fields)
+    @PatchMapping("/students/{studentNo}")
+    public ResponseEntity<?> updateStudent(@PathVariable String studentNo, @RequestBody Map<String, Object> body, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        // Find existing student
+        Student existing = studentRepository.findByStudentNo(studentNo);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String fullName = body.containsKey("full_name") ? (String) body.get("full_name") : existing.getFullName();
+        if (fullName == null || fullName.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Full name cannot be empty."));
+        }
+        String email = null;
+        if (body.containsKey("email")) {
+            email = (String) body.get("email");
+            if (email != null && !email.isEmpty()) {
+                if (!email.contains("@")) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Enter a valid email address."));
+                }
+            }
+        }
+        // The student number can be corrected after enrollment (typos, or a number
+        // assigned by the registrar later), so it is editable rather than fixed.
+        String newStudentNo = studentNo;
+        if (body.containsKey("student_no")) {
+            newStudentNo = (String) body.get("student_no");
+            if (newStudentNo == null || newStudentNo.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Student number cannot be empty."));
+            }
+            if (!newStudentNo.matches("^[A-Za-z0-9-]+")) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Student number may only contain letters, numbers and dashes."));
+            }
+        }
+        boolean renaming = !newStudentNo.equals(existing.getStudentNo());
+        if (renaming) {
+            // Check if new student number already exists
+            Student duplicate = studentRepository.findByStudentNo(newStudentNo);
+            if (duplicate != null && !duplicate.getStudentNo().equals(existing.getStudentNo())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "A student with that student number already exists."));
+            }
+            // Check if username is taken (for student role)
+            User usernameTaken = userRepository.findByUsername(newStudentNo);
+            if (usernameTaken != null && usernameTaken.getRole().equals("student") && !usernameTaken.getStudentNo().equals(existing.getStudentNo())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Another account already uses that student number as a username."));
+            }
+        }
+        String now = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now());
+        // Build update SQL
+        String sql = "UPDATE students SET student_no = ?, full_name = ?, program = COALESCE(?, program), year_level = COALESCE(?, year_level), section = COALESCE(?, section), email = ?, updated_at = ? WHERE student_no = ?";
+        jdbcTemplate.update(sql,
+            newStudentNo,
+            fullName,
+            body.containsKey("program") ? (String) body.get("program") : null,
+            body.containsKey("year_level") ? (String) body.get("year_level") : null,
+            body.containsKey("section") ? (String) body.get("section") : null,
+            email,
+            now,
+            studentNo
+        );
+        // Update user accounts that reference this student_no
+        if (renaming) {
+            // Move user accounts: update student_no, updated_at, and username (for student role)
+            String userSql = "UPDATE users SET student_no = ?, updated_at = ?, username = CASE WHEN role = 'student' AND username = ? THEN ? ELSE username END WHERE student_no = ?";
+            jdbcTemplate.update(userSql,
+                newStudentNo,
+                now,
+                existing.getStudentNo(),
+                newStudentNo,
+                existing.getStudentNo()
+            );
+            // Move documents to new student number
+            String docSql = "UPDATE documents SET student_no = ? WHERE student_no = ?";
+            jdbcTemplate.update(docSql, newStudentNo, studentNo);
+            // Move uniform orders to new student number
+            String uniformSql = "UPDATE uniform_orders SET student_no = ? WHERE student_no = ?";
+            jdbcTemplate.update(uniformSql, newStudentNo, studentNo);
+        } else {
+            // Just update the student record without renaming
+            String userSql = "UPDATE users SET full_name = ?, email = ?, updated_at = ? WHERE student_no = ?";
+            jdbcTemplate.update(userSql, fullName, email, now, studentNo);
+        }
+        // Update student record
+        existing.setStudentNo(newStudentNo);
+        existing.setFullName(fullName);
+        if (body.containsKey("program") && body.get("program") != null) {
+            existing.setProgram((String) body.get("program"));
+        }
+        if (body.containsKey("year_level") && body.get("year_level") != null) {
+            existing.setYearLevel((String) body.get("year_level"));
+        }
+        if (body.containsKey("section") && body.get("section") != null) {
+            existing.setSection((String) body.get("section"));
+        }
+        if (email != null) {
+            existing.setEmail(email);
+        }
+        existing.setUpdatedAt(now);
+        studentRepository.save(existing);
+        Map<String, Object> response = new java.util.HashMap<>();
+        response.put("ok", true);
+        response.put("student", existing);
         return ResponseEntity.ok(response);
     }
 
@@ -265,6 +545,45 @@ public class ApiController {
         return ResponseEntity.ok(inventory);
     }
 
+    // GET /api/inventory - alias for /pe-inventory (used by frontend)
+    @GetMapping("/inventory")
+    public ResponseEntity<?> getInventory() {
+        List<PeInventory> inventory = peInventoryRepository.findAll();
+        // Build groups like Express API
+        Map<String, Object> response = new java.util.HashMap<>();
+        List<Map<String, Object>> groups = new java.util.ArrayList<>();
+        Map<String, List<PeInventory>> grouped = new java.util.HashMap<>();
+        for (PeInventory pi : inventory) {
+            grouped.computeIfAbsent(pi.getItem(), k -> new java.util.ArrayList<>()).add(pi);
+        }
+        int total = 0;
+        List<Map<String, Object>> lowStock = new java.util.ArrayList<>();
+        for (Map.Entry<String, List<PeInventory>> entry : grouped.entrySet()) {
+            String item = entry.getKey();
+            List<PeInventory> items = entry.getValue();
+            List<Map<String, Object>> sizes = new java.util.ArrayList<>();
+            int groupTotal = 0;
+            String sizeRange = item.equals("Pants") ? "S–3XL" : "XS–3XL";
+            for (PeInventory pi : items) {
+                sizes.add(Map.of("item", pi.getItem(), "size", pi.getSize(), "quantity", pi.getQuantity(), "available", pi.getQuantity() > 0, "low", pi.getQuantity() > 0 && pi.getQuantity() <= 3));
+                groupTotal += pi.getQuantity();
+                if (pi.getQuantity() <= 3) {
+                    lowStock.add(Map.of("item", pi.getItem(), "size", pi.getSize(), "quantity", pi.getQuantity(), "available", pi.getQuantity() > 0, "low", true));
+                }
+            }
+            groups.add(Map.of("item", item, "size_range", sizeRange, "sizes", sizes, "total", groupTotal));
+            total += groupTotal;
+        }
+        response.put("groups", groups);
+        response.put("total", total);
+        response.put("low_stock", lowStock);
+        // Add settings
+        Map<String, Object> settings = new java.util.HashMap<>();
+        settings.put("tailoring_open", "1");
+        response.put("settings", settings);
+        return ResponseEntity.ok(response);
+    }
+
     // GET /api/pe-inventory/{item}/{size}
     @GetMapping("/pe-inventory/{item}/{size}")
     public ResponseEntity<PeInventory> getPeInventoryByItemAndSize(@PathVariable String item, @PathVariable String size) {
@@ -299,6 +618,35 @@ public class ApiController {
     public ResponseEntity<?> deletePeInventory(@PathVariable String item, @PathVariable String size) {
         peInventoryRepository.deleteByItemAndSize(item, size);
         return ResponseEntity.ok().build();
+    }
+
+    // PATCH /api/inventory/{item}/{size} - alias for /pe-inventory with delta support (used by frontend)
+    @PatchMapping("/inventory/{item}/{size}")
+    public ResponseEntity<?> patchInventory(@PathVariable String item, @PathVariable String size, @RequestBody Map<String, Object> body) {
+        PeInventory existing = peInventoryRepository.findByItemAndSize(item, size);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        int quantity;
+        if (body.containsKey("delta")) {
+            int delta = Integer.parseInt(String.valueOf(body.get("delta")));
+            quantity = Math.max(0, existing.getQuantity() + delta);
+        } else if (body.containsKey("quantity")) {
+            quantity = Integer.parseInt(String.valueOf(body.get("quantity")));
+            if (quantity < 0) quantity = 0;
+        } else {
+            quantity = existing.getQuantity();
+        }
+        peInventoryRepository.updateQuantity(item, size, quantity);
+        PeInventory result = peInventoryRepository.findByItemAndSize(item, size);
+        return ResponseEntity.ok(Map.of("item", item, "size", size, "quantity", result != null ? result.getQuantity() : quantity));
+    }
+
+    // GET /api/activity - activity log (staff only)
+    @GetMapping("/activity")
+    public ResponseEntity<?> getActivity(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        // Return empty activity for now
+        return ResponseEntity.ok(Map.of("activity", java.util.List.of()));
     }
 
     // GET /api/settings - per-role settings
@@ -427,11 +775,99 @@ public class ApiController {
         return ResponseEntity.ok().build();
     }
 
+    // PATCH /api/documents/{id} - Update document by ID (registrar/admin)
+    @PatchMapping("/documents/{id}")
+    public ResponseEntity<?> updateDocumentById(@PathVariable int id, @RequestBody Map<String, Object> body, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!"registrar".equals(user.getRole()) && !"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        Document existing = documentRepository.findById(id);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String status = (String) body.getOrDefault("status", existing.getStatus());
+        existing.setStatus(status);
+        String docType = (String) body.getOrDefault("docType", existing.getDocType());
+        existing.setDocType(docType);
+        String remarks = (String) body.getOrDefault("remarks", existing.getRemarks());
+        existing.setRemarks(remarks);
+        existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+        documentRepository.save(existing);
+        return ResponseEntity.ok(existing);
+    }
+
     // POST /api/documents/{id}/cancel - Cancel a document request (keeps the record)
     @PostMapping("/documents/{id}/cancel")
     public ResponseEntity<?> cancelDocument(@PathVariable int id) {
         // For now, mark document as cancelled based on ID
         // In a full implementation, this would use documentRepository to find by ID and update status
+        return ResponseEntity.ok().build();
+    }
+
+    // PATCH /api/uniforms/{id} - Update uniform order by ID (custodian/admin)
+    @PatchMapping("/uniforms/{id}")
+    public ResponseEntity<?> updateUniformById(@PathVariable int id, @RequestBody Map<String, Object> body, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!"custodian".equals(user.getRole()) && !"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        UniformOrder existing = uniformOrderRepository.findById(id);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String status = (String) body.getOrDefault("status", existing.getStatus());
+        existing.setStatus(status);
+        String category = (String) body.getOrDefault("category", existing.getCategory());
+        existing.setCategory(category);
+        String item = (String) body.getOrDefault("item", existing.getItem());
+        existing.setItem(item);
+        String size = (String) body.getOrDefault("size", existing.getSize());
+        existing.setSize(size);
+        String tailoringStatus = (String) body.getOrDefault("tailoring_status", existing.getTailoringStatus());
+        existing.setTailoringStatus(tailoringStatus);
+        String remarks = (String) body.getOrDefault("remarks", existing.getRemarks());
+        existing.setRemarks(remarks);
+        existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+        uniformOrderRepository.save(existing);
+        return ResponseEntity.ok(existing);
+    }
+
+    // POST /api/uniforms/{id}/cancel - Cancel a uniform order (keeps the record)
+    @PostMapping("/uniforms/{id}/cancel")
+    public ResponseEntity<?> cancelUniformOrder(@PathVariable int id) {
+        // For now, mark uniform order as cancelled based on ID
+        // In a full implementation, this would use uniformOrderRepository to find by ID and update status, and restore PE stock if needed
         return ResponseEntity.ok().build();
     }
 
@@ -481,11 +917,4 @@ public class ApiController {
         return ResponseEntity.ok().build();
     }
 
-    // POST /api/uniforms/{id}/cancel - Cancel a uniform order (keeps the record)
-    @PostMapping("/uniforms/{id}/cancel")
-    public ResponseEntity<?> cancelUniformOrder(@PathVariable int id) {
-        // For now, mark uniform order as cancelled based on ID
-        // In a full implementation, this would use uniformOrderRepository to find by ID and update status, and restore PE stock if needed
-        return ResponseEntity.ok().build();
-    }
 }

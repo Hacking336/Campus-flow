@@ -1,6 +1,7 @@
 package com.campusflow.model;
 
 public class UniformOrder {
+    private int id;
     private String studentNo;
     private String category;
     private String item;
@@ -17,9 +18,13 @@ public class UniformOrder {
 
     // Default constructor
     public UniformOrder() {}
+    public UniformOrder(int id) {
+        this.id = id;
+    }
 
     // Constructor with all fields
     public UniformOrder(String studentNo, String category, String item, String size, String status, String tailoringStatus, String dateOrdered, String timeOrdered, String remarks, String encodedBy, String updatedBy, String createdAt, String updatedAt) {
+        this.id = 0;
         this.studentNo = studentNo;
         this.category = category;
         this.item = item;
@@ -36,6 +41,8 @@ public class UniformOrder {
     }
 
     // Getters and setters
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
     public String getStudentNo() { return studentNo; }
     public void setStudentNo(String studentNo) { this.studentNo = studentNo; }
     public String getCategory() { return category; }

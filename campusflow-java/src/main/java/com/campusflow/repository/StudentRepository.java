@@ -48,6 +48,24 @@ public class StudentRepository {
         });
     }
 
+    // Search students by query string (student_no, full_name, or program)
+    public List<Student> findByStudentNoContainingOrFullNameContainingOrProgramContaining(String studentNo, String fullName, String program) {
+        String sql = "SELECT student_no, full_name, program, year_level, section, email, created_at, updated_at FROM students WHERE student_no LIKE ? OR full_name LIKE ? OR program LIKE ?";
+        String likeParam = "%" + studentNo + "%";
+        return jdbcTemplate.query(sql, new Object[]{likeParam, likeParam, likeParam}, (rs, rowNum) -> {
+            Student student = new Student();
+            student.setStudentNo(rs.getString("student_no"));
+            student.setFullName(rs.getString("full_name"));
+            student.setProgram(rs.getString("program"));
+            student.setYearLevel(rs.getString("year_level"));
+            student.setSection(rs.getString("section"));
+            student.setEmail(rs.getString("email"));
+            student.setCreatedAt(rs.getString("created_at"));
+            student.setUpdatedAt(rs.getString("updated_at"));
+            return student;
+        });
+    }
+
     public Student save(Student student) {
         String sql = "INSERT INTO students (student_no, full_name, program, year_level, section, email, created_at, updated_at) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +

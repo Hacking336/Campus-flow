@@ -144,9 +144,95 @@ public class AuthenticationController {
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
-    // GET /api/auth/profile
+    // PATCH /api/auth/profile - update user profile (registrar/admin)
+    @PatchMapping("/profile")
+    public ResponseEntity<?> profile(@RequestBody Map<String, Object> body, @RequestParam(required = false) String token, @RequestHeader(required = false) String authorization) {
+        String authToken = token;
+        if (authToken == null && authorization != null && authorization.startsWith("Bearer ")) {
+            authToken = authorization.substring(7);
+        }
+        if (authToken == null || !authToken.startsWith("token:")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Missing or invalid token"));
+        }
+        // Token format: token:username:demo - extract username
+        String usernamePart = authToken.substring(6);
+        String username = usernamePart.contains(":") ? usernamePart.substring(0, usernamePart.indexOf(":")) : usernamePart;
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "User not found"));
+        }
+
+        // Apply profile updates
+        if (body.containsKey("full_name")) {
+            String fullName = (String) body.get("full_name");
+            if (fullName == null || fullName.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Full name cannot be empty."));
+            }
+            user.setFullName(fullName);
+        }
+        if (body.containsKey("email")) {
+            String email = (String) body.get("email");
+            if (email != null && !email.isEmpty()) {
+                if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Enter a valid email address."));
+                }
+                user.setEmail(email);
+            }
+        }
+        if (body.containsKey("role")) {
+            String role = (String) body.get("role");
+            if (!"student".equals(user.getRole()) && (role.equals("registrar") || role.equals("custodian") || role.equals("admin"))) {
+                user.setRole(role);
+            }
+        }
+        if (body.containsKey("student_no")) {
+            user.setStudentNo((String) body.get("student_no"));
+            // Also update the students table if student_no is set
+            if (user.getStudentNo() != null) {
+                // Find and update student record
+                Student student = studentRepository.findByStudentNo(user.getStudentNo());
+                if (student != null) {
+                    if (body.containsKey("full_name")) {
+                        student.setFullName((String) body.get("full_name"));
+                    }
+                    if (body.containsKey("program")) {
+                        student.setProgram((String) body.get("program"));
+                    }
+                    if (body.containsKey("year_level")) {
+                        student.setYearLevel((String) body.get("year_level"));
+                    }
+                    if (body.containsKey("section")) {
+                        student.setSection((String) body.get("section"));
+                    }
+                    if (body.containsKey("email")) {
+                        student.setEmail((String) body.get("email"));
+                    }
+                    student.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+                    studentRepository.save(student);
+                }
+            }
+        }
+        user.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+        userRepository.save(user);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("ok", true);
+        Map<String, Object> userInfo = new HashMap<>();
+        userInfo.put("username", user.getUsername() != null ? user.getUsername() : "");
+        userInfo.put("role", user.getRole() != null ? user.getRole() : "");
+        userInfo.put("fullName", user.getFullName() != null ? user.getFullName() : "");
+        userInfo.put("studentNo", user.getStudentNo() != null ? user.getStudentNo() : "");
+        userInfo.put("email", user.getEmail() != null ? user.getEmail() : "");
+        userInfo.put("avatar", user.getAvatar() != null ? user.getAvatar() : "");
+        response.put("user", userInfo);
+        return ResponseEntity.ok(response);
+    }
+
+    // GET /api/auth/profile - get user profile
     @GetMapping("/profile")
-    public ResponseEntity<?> profile(@RequestParam(required = false) String token, @RequestHeader(required = false) String authorization) {
+    public ResponseEntity<?> profileGet(@RequestParam(required = false) String token, @RequestHeader(required = false) String authorization) {
         String authToken = token;
         if (authToken == null && authorization != null && authorization.startsWith("Bearer ")) {
             authToken = authorization.substring(7);

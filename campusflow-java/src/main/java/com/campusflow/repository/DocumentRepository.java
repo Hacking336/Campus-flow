@@ -35,9 +35,29 @@ public class DocumentRepository {
     }
 
     public List<Document> findAll() {
-        String sql = "SELECT student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at FROM documents ORDER BY created_at DESC";
+        String sql = "SELECT id, student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at FROM documents ORDER BY created_at DESC";
         return jdbcTemplate.query(sql, (rs, rowNum) -> {
             Document doc = new Document();
+            doc.setId(rs.getInt("id"));
+            doc.setStudentNo(rs.getString("student_no"));
+            doc.setDocType(rs.getString("doc_type"));
+            doc.setStatus(rs.getString("status"));
+            doc.setDateRequested(rs.getString("date_requested"));
+            doc.setDateReady(rs.getString("date_ready"));
+            doc.setRemarks(rs.getString("remarks"));
+            doc.setEncodedBy(rs.getString("encoded_by"));
+            doc.setUpdatedBy(rs.getString("updated_by"));
+            doc.setCreatedAt(rs.getString("created_at"));
+            doc.setUpdatedAt(rs.getString("updated_at"));
+            return doc;
+        });
+    }
+
+    public Document findById(int id) {
+        String sql = "SELECT id, student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at FROM documents WHERE id = ?";
+        return jdbcTemplate.queryForObject(sql, new Object[]{id}, (rs, rowNum) -> {
+            Document doc = new Document();
+            doc.setId(rs.getInt("id"));
             doc.setStudentNo(rs.getString("student_no"));
             doc.setDocType(rs.getString("doc_type"));
             doc.setStatus(rs.getString("status"));
@@ -53,10 +73,11 @@ public class DocumentRepository {
     }
 
     public Document save(Document document) {
-        String sql = "INSERT INTO documents (student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                     "ON CONFLICT(student_no, doc_type) DO UPDATE SET status = ?, date_ready = ?, updated_by = ?, updated_at = ?";
+        String sql = "INSERT INTO documents (id, student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                     "ON CONFLICT(id) DO UPDATE SET status = ?, date_ready = ?, updated_by = ?, updated_at = ?";
         jdbcTemplate.update(sql,
+                document.getId(),
                 document.getStudentNo(),
                 document.getDocType(),
                 document.getStatus(),
@@ -77,5 +98,10 @@ public class DocumentRepository {
     public void deleteByStudentNoAndDocType(String studentNo, String docType) {
         String sql = "DELETE FROM documents WHERE student_no = ? AND doc_type = ?";
         jdbcTemplate.update(sql, studentNo, docType);
+    }
+
+    public void deleteById(int id) {
+        String sql = "DELETE FROM documents WHERE id = ?";
+        jdbcTemplate.update(sql, id);
     }
 }
