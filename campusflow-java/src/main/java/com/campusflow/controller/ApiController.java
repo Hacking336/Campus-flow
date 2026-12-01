@@ -47,6 +47,55 @@ public class ApiController {
         return ResponseEntity.ok(config);
     }
 
+    // GET /api/me/overview
+    @GetMapping("/me/overview")
+    public ResponseEntity<?> overview(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        // Token format: token:username:demo - extract username
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!"student".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        Student student = studentRepository.findByStudentNo(user.getStudentNo());
+        if (student == null) {
+            return ResponseEntity.notFound().build();
+        }
+        List<Document> documents = documentRepository.findByStudentNo(user.getStudentNo());
+        List<UniformOrder> uniforms = uniformOrderRepository.findByStudentNo(user.getStudentNo());
+        Map<String, Object> response = new java.util.HashMap<>();
+        response.put("student", student);
+        response.put("documents", documents);
+        response.put("uniforms", uniforms);
+        Map<String, Object> account = new java.util.HashMap<>();
+        account.put("has_account", 1);
+        account.put("username", user.getUsername());
+        response.put("account", account);
+        Map<String, Integer> summary = new java.util.HashMap<>();
+        long readyDocs = documents.stream().filter((d) -> "ready".equals(d.getStatus())).count();
+        long readyUniforms = uniforms.stream().filter((u) -> "ready".equals(u.getStatus())).count();
+        summary.put("ready_documents", (int) readyDocs);
+        summary.put("ready_uniforms", (int) readyUniforms);
+        summary.put("ready_total", (int) (readyDocs + readyUniforms));
+        summary.put("pending_documents", (int) (documents.stream().filter((d) -> !"ready".equals(d.getStatus()) && !"claimed".equals(d.getStatus())).count()));
+        summary.put("pending_uniforms", (int) (uniforms.stream().filter((u) -> !"ready".equals(u.getStatus()) && !"claimed".equals(u.getStatus())).count()));
+        response.put("summary", summary);
+        return ResponseEntity.ok(response);
+    }
+
     // === STUDENT ENDPOINTS ===
 
     // GET /api/students
