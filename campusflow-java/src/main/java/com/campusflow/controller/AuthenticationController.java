@@ -1,7 +1,9 @@
 package com.campusflow.controller;
 
 import com.campusflow.model.User;
+import com.campusflow.model.Student;
 import com.campusflow.repository.UserRepository;
+import com.campusflow.repository.StudentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,9 @@ public class AuthenticationController {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private StudentRepository studentRepository;
 
     // POST /api/auth/login - login with username/password (staff) or student number (students)
     @PostMapping("/login")
@@ -169,6 +174,52 @@ public class AuthenticationController {
         userInfo.put("email", user.getEmail() != null ? user.getEmail() : "");
         userInfo.put("avatar", user.getAvatar() != null ? user.getAvatar() : "");
         response.put("user", userInfo);
+        return ResponseEntity.ok(response);
+    }
+
+    // GET /api/auth/me - get current user and student info (used by frontend refresh)
+    @GetMapping("/me")
+    public ResponseEntity<?> me(@RequestParam(required = false) String token, @RequestHeader(required = false) String authorization) {
+        String authToken = token;
+        if (authToken == null && authorization != null && authorization.startsWith("Bearer ")) {
+            authToken = authorization.substring(7);
+        }
+        if (authToken == null || !authToken.startsWith("token:")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        // Token format: token:username:demo - extract username
+        String username = authToken.substring(6);
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        Student student = studentRepository.findByStudentNo(user.getStudentNo());
+        Map<String, Object> response = new HashMap<>();
+        Map<String, Object> userInfo = new HashMap<>();
+        userInfo.put("username", user.getUsername() != null ? user.getUsername() : "");
+        userInfo.put("role", user.getRole() != null ? user.getRole() : "");
+        userInfo.put("fullName", user.getFullName() != null ? user.getFullName() : "");
+        userInfo.put("studentNo", user.getStudentNo() != null ? user.getStudentNo() : "");
+        userInfo.put("email", user.getEmail() != null ? user.getEmail() : "");
+        userInfo.put("avatar", user.getAvatar() != null ? user.getAvatar() : "");
+        response.put("user", userInfo);
+        if (student != null) {
+            Map<String, Object> studentInfo = new HashMap<>();
+            studentInfo.put("studentNo", student.getStudentNo());
+            studentInfo.put("fullName", student.getFullName());
+            studentInfo.put("program", student.getProgram());
+            studentInfo.put("yearLevel", student.getYearLevel());
+            studentInfo.put("section", student.getSection());
+            studentInfo.put("email", student.getEmail());
+            studentInfo.put("createdAt", student.getCreatedAt());
+            studentInfo.put("updatedAt", student.getUpdatedAt());
+            response.put("student", studentInfo);
+        } else {
+            response.put("student", null);
+        }
         return ResponseEntity.ok(response);
     }
 
