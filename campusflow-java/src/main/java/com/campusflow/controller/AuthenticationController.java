@@ -20,12 +20,15 @@ public class AuthenticationController {
     // POST /api/auth/login - login with username/password (staff) or student number (students)
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
-        String username = credentials.get("username");
+        // The React client posts { identifier, password }, mirroring the Express API.
+        String username = credentials.get("identifier") != null
+                ? credentials.get("identifier")
+                : credentials.get("username");
         String password = credentials.get("password");
 
-        if (username == null) {
+        if (username == null || username.isBlank()) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("error", "Username is required"));
+                    .body(Map.of("error", "Enter your student number or staff username."));
         }
 
         // Try to find user by username (staff accounts)
