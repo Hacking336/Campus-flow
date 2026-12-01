@@ -119,13 +119,13 @@ public class CampusFlowApplication {
 
             // Insert staff accounts
             jdbcTemplate.update("INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                "admin", "admin", "Maria Elena Santos", "registrar@campus.edu.ph", "Campus123", null, null,
+                "admin", "admin", "Maria Elena Santos", "registrar@campus.edu.ph", "admin123", null, null,
                 "2026-01-01 00:00:00", "2026-01-01 00:00:00");
             jdbcTemplate.update("INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                "registrar", "registrar", "Jose Carlo Dela Cruz", "records@campus.edu.ph", "Campus123", null, null,
+                "registrar", "registrar", "Jose Carlo Dela Cruz", "records@campus.edu.ph", "registrar123", null, null,
                 "2026-01-01 00:00:00", "2026-01-01 00:00:00");
             jdbcTemplate.update("INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                "custodian", "custodian", "Ana Liza Reyes", "property@campus.edu.ph", "Campus123", null, null,
+                "custodian", "custodian", "Ana Liza Reyes", "property@campus.edu.ph", "custodian123", null, null,
                 "2026-01-01 00:00:00", "2026-01-01 00:00:00");
 
             // Insert P.E. inventory

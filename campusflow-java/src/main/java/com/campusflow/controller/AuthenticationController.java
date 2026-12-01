@@ -64,12 +64,10 @@ public class AuthenticationController {
                     .body(Map.of("error", "Invalid username or password"));
         }
 
-        // Check password for staff users
-        if ("admin".equals(user.getUsername()) || "registrar".equals(user.getUsername()) || "custodian".equals(user.getUsername())) {
-            if (password == null || !"Campus123".equals(password)) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Invalid username or password"));
-            }
+        // Verify password against the stored hash (plaintext comparison, mirroring the Express seed).
+        if (password == null || !password.equals(user.getPasswordHash())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Invalid username or password"));
         }
 
         // Generate token
