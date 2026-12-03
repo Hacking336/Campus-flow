@@ -42,6 +42,9 @@ jobs:
           VITE_BASE_PATH: /Campus-flow/
         run: npm run build
 
+      - name: Add SPA fallback for client-side routes
+        run: cp dist/index.html dist/404.html
+
       - name: Configure Pages
         uses: actions/configure-pages@v6
 
