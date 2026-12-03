@@ -19,6 +19,7 @@
     "dev:all": "concurrently npm:api npm:dev:frontend"
   },
   "dependencies": {
+    "cors": "^2.8.6",
     "express": "^4.21.2",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

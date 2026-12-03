@@ -16,4 +16,5 @@ export default defineConfig({
     sourcemap: false,
   },
   base: process.env.VITE_BASE_PATH || "/",
+  envPrefix: ["VITE_"],
 });
