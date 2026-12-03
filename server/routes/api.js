@@ -1,5 +1,19 @@
 import { Router } from "express";
-import { db, getSetting, getSettings, logActivity, setSetting } from "../db.js";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  createNotification,
+  db,
+  getDocumentRequirements,
+  getSetting,
+  getSettings,
+  getTimelineEvents,
+  getUnreadNotifications,
+  logActivity,
+  logTimelineEvent,
+  markAllNotificationsRead,
+  markNotificationRead,
+  setSetting,
+} from "../db.js";
 import { hashPassword } from "../security.js";
 import {
   actorName,
@@ -32,6 +46,44 @@ const DOC_STATUSES = ["requested", "processing", "ready", "claimed", "cancelled"
 const UNIFORM_STATUSES = ["ordered", "ready", "claimed", "cancelled"];
 const CATEGORIES = ["PE", "General", "Nursing"];
 const TAILORING_STATUSES = ["queued", "sewing", "finished"];
+
+/* ------------------------------------------------------------------ */
+/* Timeline & notification helpers                                     */
+/* ------------------------------------------------------------------ */
+
+const TIMELINE_EVENT_TYPES = {
+  requested: "submitted",
+  ordered: "received",
+  processing: "processing_started",
+  ready: "ready",
+  claimed: "claimed",
+  cancelled: "cancelled",
+};
+
+function logStatusTimeline({ entity, entityId, studentNo, status, title, description = null, actor }) {
+  logTimelineEvent({
+    entity,
+    entityId: String(entityId),
+    studentNo,
+    eventType: TIMELINE_EVENT_TYPES[status] ?? status,
+    title,
+    description,
+    actor,
+  });
+}
+
+function notifyStudent(studentNo, { title, message, type = "info", entity = null, entityId = null }) {
+  const user = db.prepare("SELECT id FROM users WHERE student_no = ? AND role = 'student'").get(studentNo);
+  if (!user) return;
+  createNotification({
+    userId: user.id,
+    title,
+    message,
+    type,
+    entity,
+    entityId: entityId === null ? null : String(entityId),
+  });
+}
 
 /* P.E. Pants and P.E. Shirt are counted separately, each with its own sizes. */
 const PE_ITEM_SIZES = {
@@ -630,6 +682,22 @@ router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => 
       entityId: current.id,
       detail: `${current.student_no} · ${data.docType}`,
     });
+    logStatusTimeline({
+      entity: "document",
+      entityId: current.id,
+      studentNo: current.student_no,
+      status: data.status,
+      title: `${data.docType}: ${data.status}`,
+      description: data.remarks,
+      actor: actorName(req.user),
+    });
+    notifyStudent(current.student_no, {
+      title: `Document ${data.status}`,
+      message: `Your ${data.docType} request is now marked ${data.status}.`,
+      type: data.status === "ready" ? "success" : data.status === "cancelled" ? "warning" : "info",
+      entity: "document",
+      entityId: current.id,
+    });
   }
   res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
 });
@@ -653,6 +721,22 @@ router.post("/documents/:id/cancel", requireRole("registrar", "admin"), (req, re
     entity: "document",
     entityId: current.id,
     detail: `${current.student_no} · ${current.doc_type}`,
+  });
+  logStatusTimeline({
+    entity: "document",
+    entityId: current.id,
+    studentNo: current.student_no,
+    status: "cancelled",
+    title: `${current.doc_type}: cancelled`,
+    description: current.remarks,
+    actor: actorName(req.user),
+  });
+  notifyStudent(current.student_no, {
+    title: "Document request cancelled",
+    message: `Your ${current.doc_type} request was cancelled by the Registrar's Office.`,
+    type: "warning",
+    entity: "document",
+    entityId: current.id,
   });
   res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
 });
@@ -855,6 +939,24 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
       entityId: current.id,
       detail: `${current.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}`,
     });
+    if (current.status !== data.status) {
+      logStatusTimeline({
+        entity: "uniform",
+        entityId: current.id,
+        studentNo: current.student_no,
+        status: data.status,
+        title: `${data.category}${data.item ? ` ${data.item}` : ""}: ${data.status}`,
+        description: data.remarks,
+        actor: actorName(req.user),
+      });
+      notifyStudent(current.student_no, {
+        title: `Uniform order ${data.status}`,
+        message: `Your ${data.category}${data.item ? ` ${data.item}` : ""} order is now marked ${data.status}.`,
+        type: data.status === "ready" ? "success" : data.status === "cancelled" ? "warning" : "info",
+        entity: "uniform",
+        entityId: current.id,
+      });
+    }
   }
   res.json({ uniform: db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id) });
 });
@@ -874,6 +976,22 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
     entity: "uniform",
     entityId: current.id,
     detail: `${current.student_no} · ${current.category}${current.item ? ` ${current.item}` : ""}${current.size ? ` · ${current.size}` : ""}`,
+  });
+  logStatusTimeline({
+    entity: "uniform",
+    entityId: current.id,
+    studentNo: current.student_no,
+    status: "cancelled",
+    title: `${current.category}${current.item ? ` ${current.item}` : ""}: cancelled`,
+    description: current.remarks,
+    actor: actorName(req.user),
+  });
+  notifyStudent(current.student_no, {
+    title: "Uniform order cancelled",
+    message: `Your ${current.category}${current.item ? ` ${current.item}` : ""} order was cancelled by the Property Office.`,
+    type: "warning",
+    entity: "uniform",
+    entityId: current.id,
   });
   res.json({ uniform: db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id) });
 });
@@ -1264,6 +1382,131 @@ function parseCsv(input) {
   });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Notifications                                                       */
+/* ------------------------------------------------------------------ */
+
+router.get("/notifications", requireAuth, (req, res) => {
+  const notifications = db
+    .prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100")
+    .all(req.user.id);
+  res.json({ notifications, unread_count: getUnreadNotifications(req.user.id).length });
+});
+
+router.patch("/notifications/read-all", requireAuth, (req, res) => {
+  markAllNotificationsRead(req.user.id);
+  res.json({ ok: true });
+});
+
+router.patch("/notifications/:id/read", requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  assert(Number.isInteger(id) && id > 0, 400, "Invalid notification.");
+  const row = db.prepare("SELECT * FROM notifications WHERE id = ?").get(id);
+  assert(row, 404, "Notification not found.");
+  assert(row.user_id === req.user.id, 403, "That notification belongs to another account.");
+  markNotificationRead(id);
+  res.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Request timeline                                                    */
+/* ------------------------------------------------------------------ */
+
+router.get("/timeline/:entity/:entityId", requireAuth, (req, res) => {
+  const entity = String(req.params.entity);
+  assert(["document", "uniform"].includes(entity), 400, "Timelines exist for documents and uniforms only.");
+  const entityId = Number(req.params.entityId);
+  assert(Number.isInteger(entityId) && entityId > 0, 400, "Invalid request id.");
+  const studentNo = req.user.role === "student" ? req.user.student_no : null;
+  const events = getTimelineEvents({ entity, entityId: String(entityId), studentNo });
+  res.json({ events });
+});
+
+/* ------------------------------------------------------------------ */
+/* Document requirements & student requests                            */
+/* ------------------------------------------------------------------ */
+
+router.get("/document-requirements/:docType", requireAuth, (req, res) => {
+  res.json({ requirements: getDocumentRequirements(String(req.params.docType)) });
+});
+
+router.post("/students/:studentNo/document-request", requireAuth, (req, res) => {
+  const studentNo = String(req.params.studentNo);
+  const student = findStudent(studentNo);
+  assert(student, 404, "Student record not found.");
+  if (req.user.role === "student") {
+    assert(req.user.student_no === studentNo, 403, "You can only request documents for your own account.");
+  } else {
+    assert(["registrar", "custodian", "admin"].includes(req.user.role), 403, "Staff access required.");
+  }
+
+  const docType = text(req.body?.doc_type, 80);
+  assert(DOC_TYPES.includes(docType), 400, "Choose a valid document type.");
+  const remarks = text(req.body?.remarks, 500) || null;
+  const actor = actorName(req.user);
+  const now = new Date().toISOString();
+
+  const info = db
+    .prepare(
+      `INSERT INTO documents (student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, 'requested', ?, NULL, ?, ?, NULL, ?, ?)`
+    )
+    .run(studentNo, docType, todayString(), remarks, actor, now, now);
+  const id = Number(info.lastInsertRowid);
+
+  logActivity({
+    actor,
+    action: "created document request",
+    entity: "document",
+    entityId: id,
+    detail: `${studentNo} · ${docType}`,
+  });
+  logStatusTimeline({
+    entity: "document",
+    entityId: id,
+    studentNo,
+    status: "requested",
+    title: `${docType}: requested`,
+    description: remarks,
+    actor,
+  });
+  notifyStudent(studentNo, {
+    title: "Document request received",
+    message: `Your ${docType} request was submitted and is waiting for the Registrar's Office.`,
+    entity: "document",
+    entityId: id,
+  });
+
+  res.status(201).json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(id) });
+});
+
+router.patch("/documents/:id/estimate", requireRole("registrar", "admin"), (req, res) => {
+  const current = db.prepare("SELECT * FROM documents WHERE id = ?").get(req.params.id);
+  assert(current, 404, "Document record not found.");
+  const date =
+    req.body?.estimated_completion_date !== undefined
+      ? dateValue(req.body.estimated_completion_date, "Estimated completion date")
+      : current.estimated_completion_date;
+  const note =
+    req.body?.estimated_completion_note !== undefined
+      ? text(req.body.estimated_completion_note, 300)
+      : current.estimated_completion_note;
+
+  db.prepare(
+    "UPDATE documents SET estimated_completion_date = ?, estimated_completion_note = ?, updated_by = ?, updated_at = ? WHERE id = ?"
+  ).run(date, note, actorName(req.user), new Date().toISOString(), current.id);
+
+  logActivity({
+    actor: actorName(req.user),
+    action: "updated estimated completion",
+    entity: "document",
+    entityId: current.id,
+    detail: `${current.student_no} · ${current.doc_type}${date ? ` · ${date}` : ""}`,
+  });
+
+  res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
+});
 
 /* ------------------------------------------------------------------ */
 /* QR Token Generation                                                 */

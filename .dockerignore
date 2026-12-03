@@ -1,0 +1,12 @@
+node_modules
+data
+.git
+.github
+backups
+screenshots
+.logo-src
+*.log
+*.db
+*.db-shm
+*.db-wal
+dist

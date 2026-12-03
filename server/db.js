@@ -162,7 +162,7 @@ export function getSettings() {
 }
 
 export function logActivity({ actor, action, entity, entityId = null, detail = null }) {
-  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?)`).run(actor, action, entity, entityId === null ? null : String(entityId), detail, new Date().toISOString());
+  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(actor, action, entity, entityId === null ? null : String(entityId), detail, new Date().toISOString());
 }
 
 /* ---------- Phase 1 CRUD helpers ---------- */

@@ -1,4 +1,5 @@
 import express from "express";
+import cors from "cors";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, ROOT, getSettings } from "./db.js";
@@ -12,10 +13,10 @@ const PORT = Number(process.env.PORT) || 4318;
 
 app.disable("x-powered-by");
 app.use(cors({
-  origin: ["http://localhost:3000", "https://hacking336.github.io/Campus-flow/"];
-  credentials: true;
-  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
-  allowedHeaders: ["Content-Type", "Authorization"];
+  origin: ["http://localhost:3000", "http://localhost:4317", "https://hacking336.github.io"],
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
 }));
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
