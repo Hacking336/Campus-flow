@@ -34,5 +34,5 @@ function shutdown(code = 0) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
-start("api", [path.resolve("server", "index.js")]);
+start("api", [path.resolve("server", "main.js")]);
 start("vite", [viteBin, "--host", "0.0.0.0", "--port", "3000"]);

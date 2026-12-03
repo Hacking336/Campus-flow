@@ -2,7 +2,8 @@ import express from "express";
 import cors from "cors";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR, ROOT, getSettings } from "./db.js";
+import { DATA_DIR, DB_PATH, ROOT, getSettings } from "./db.js";
+import { durabilityEnabled, durabilityStatus, flushBeforeExit, scheduleSnapshot } from "./durable.js";
 import { seedDatabase } from "./seed.js";
 import authRoutes from "./routes/auth.js";
 import apiRoutes from "./routes/api.js";
@@ -24,7 +25,18 @@ app.use((_req, res, next) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
-app.use(express.json({ limit: "3mb" }));
+app.use(express.json({ limit: "8mb" }));
+
+// Any successful write is checkpointed to durable storage shortly after it
+// commits, so a restart or redeploy only ever loses the last in-flight request.
+app.use((req, res, next) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    res.on("finish", () => {
+      if (res.statusCode < 400) scheduleSnapshot(`${req.method} ${req.path}`);
+    });
+  }
+  next();
+});
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 
@@ -72,10 +84,29 @@ app.use((err, _req, res, _next) => {
 });
 
 seedDatabase();
+scheduleSnapshot("boot");
+
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, async () => {
+    console.log(`[campusflow] ${signal} received, flushing data`);
+    try {
+      await flushBeforeExit();
+    } catch (err) {
+      console.error("[campusflow] final flush failed:", err?.message || err);
+    }
+    process.exit(0);
+  });
+}
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CampusFlow API listening on http://0.0.0.0:${PORT}`);
   console.log(`Data directory: ${DATA_DIR}`);
+  console.log(`Database file: ${DB_PATH}`);
+  console.log(
+    durabilityEnabled
+      ? `Durable mirror: ${JSON.stringify({ bucket: durabilityStatus().bucket, object: durabilityStatus().object })}`
+      : "Durable mirror: DISABLED — data is lost on restart"
+  );
   if (fs.existsSync(path.join(dist, "index.html"))) {
     console.log(`Serving built app from ${dist}`);
   }

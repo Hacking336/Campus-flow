@@ -4,7 +4,7 @@ title CampusFlow - Local Development
 
 rem ============================================================
 rem  CampusFlow one-click local launcher (Windows)
-rem  API      : http://localhost:4318/api   (Express, server/index.js)
+rem  API      : http://localhost:4318/api   (Express, server/main.js)
 rem  Frontend : http://localhost:3000       (Vite dev server)
 rem ============================================================
 
@@ -145,7 +145,7 @@ if "%BUSY%"=="1" (
   )
 ) else (
   echo [WAIT] Starting backend on port %API_PORT% ...
-  start "CampusFlow API (port %API_PORT%)" /D "%~dp0" cmd /k node server\index.js
+  start "CampusFlow API (port %API_PORT%)" /D "%~dp0" cmd /k node server\main.js
   set "API_READY=0"
 )
 

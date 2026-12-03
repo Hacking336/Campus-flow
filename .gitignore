@@ -9,3 +9,5 @@ data/*.db-wal
 .freebuff/
 .logs/
 backups/
+data/uploads/
+data/snapshots/

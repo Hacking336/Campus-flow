@@ -12,10 +12,11 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 
-# SQLite database + uploads live here. On Render's free plan this filesystem is
-# ephemeral, so the demo database is re-seeded from server/seed.js on each boot.
-RUN mkdir -p /app/data
+# SQLite database + uploads live here. Render's free plan has no persistent
+# disk, so server/durable.js restores this file from Supabase Storage before the
+# API opens it and re-uploads a checkpoint after every write.
+RUN mkdir -p /app/data/uploads /app/data/snapshots
 
 EXPOSE 4318
 
-CMD ["node", "server/index.js"]
+CMD ["node", "server/main.js"]

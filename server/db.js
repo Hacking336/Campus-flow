@@ -1,17 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
-import fs from "node:fs";
-import path from "node:path"; import { fileURLToPath } from "node:url";
+import { DATA_DIR, DB_PATH, ROOT, ensureDirs } from "./paths.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const ROOT = root;
-export const DATA_DIR = path.join(root, "data");
-fs.mkdirSync(DATA_DIR, { recursive: true });
+export { DATA_DIR, DB_PATH, ROOT };
+ensureDirs();
 
-export const DB_PATH = process.env.DB_FILE || path.join(DATA_DIR, "campusflow.db");
 export const db = new DatabaseSync(DB_PATH);
 
 // Phase 1: Core tables
 
+// Single process writer: WAL keeps readers unblocked while a checkpoint or a
+// VACUUM INTO mirror snapshot runs, and busy_timeout rides out short locks.
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
 db.exec("PRAGMA busy_timeout = 5000");

@@ -13,7 +13,9 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   setSetting,
+  uploadFile,
 } from "../db.js";
+import { persistUpload, readUpload } from "../durable.js";
 import { hashPassword } from "../security.js";
 import {
   actorName,
@@ -46,6 +48,34 @@ const DOC_STATUSES = ["requested", "processing", "ready", "claimed", "cancelled"
 const UNIFORM_STATUSES = ["ordered", "ready", "claimed", "cancelled"];
 const CATEGORIES = ["PE", "General", "Nursing"];
 const TAILORING_STATUSES = ["queued", "sewing", "finished"];
+
+const ALLOWED_UPLOAD_TYPES = {
+  "application/pdf": "pdf",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
+function fileRow(row) {
+  return {
+    id: row.id,
+    document_id: row.document_id,
+    requirement_id: row.requirement_id,
+    original_name: row.original_name,
+    mime_type: row.mime_type,
+    size_bytes: row.size_bytes,
+    uploaded_by: row.uploaded_by,
+    created_at: row.created_at,
+    url: `/api/files/${row.id}`,
+  };
+}
+
+function canAccessDocumentFiles(user, document) {
+  if (user.role === "student") return user.student_no === document.student_no;
+  return ["registrar", "custodian", "admin"].includes(user.role);
+}
 
 /* ------------------------------------------------------------------ */
 /* Timeline & notification helpers                                     */
@@ -1507,6 +1537,103 @@ router.patch("/documents/:id/estimate", requireRole("registrar", "admin"), (req,
 
   res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
 });
+
+/* ------------------------------------------------------------------ */
+/* Supporting document uploads (durable file storage)                  */
+/* ------------------------------------------------------------------ */
+
+router.post(
+  "/documents/:id/files",
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const document = db.prepare("SELECT * FROM documents WHERE id = ?").get(req.params.id);
+    assert(document, 404, "Document record not found.");
+    assert(canAccessDocumentFiles(req.user, document), 403, "You cannot attach files to this document.");
+
+    const fileName = text(req.body?.file_name, 160);
+    const mimeType = text(req.body?.mime_type, 100) || "";
+    const base64 = typeof req.body?.data_base64 === "string" ? req.body.data_base64.replace(/^data:[^,]+,/, "") : "";
+    assert(fileName, 400, "Choose a file to upload.");
+    assert(ALLOWED_UPLOAD_TYPES[mimeType], 400, "Upload a PDF, PNG, JPG or WebP file.");
+    assert(base64, 400, "The upload was empty.");
+
+    const buffer = Buffer.from(base64, "base64");
+    assert(buffer.length > 0, 400, "The upload was empty.");
+    assert(buffer.length <= MAX_UPLOAD_BYTES, 413, "Files must be 5 MB or smaller.");
+
+    let requirementId = null;
+    if (req.body?.requirement_id !== undefined && req.body?.requirement_id !== null) {
+      requirementId = Number(req.body.requirement_id);
+      const requirement = db.prepare("SELECT id FROM document_requirements WHERE id = ?").get(requirementId);
+      assert(requirement, 404, "That document requirement was not found.");
+    }
+
+    const storedName = `${Date.now()}-${randomBytes(8).toString("hex")}.${ALLOWED_UPLOAD_TYPES[mimeType]}`;
+    await persistUpload(storedName, buffer, mimeType);
+
+    uploadFile({
+      studentNo: document.student_no,
+      documentId: document.id,
+      requirementId,
+      originalName: fileName,
+      storedName,
+      mimeType,
+      sizeBytes: buffer.length,
+      uploadedBy: actorName(req.user),
+    });
+
+    const row = db.prepare("SELECT * FROM file_uploads WHERE stored_name = ?").get(storedName);
+    logActivity({
+      actor: actorName(req.user),
+      action: "uploaded document file",
+      entity: "document",
+      entityId: document.id,
+      detail: `${document.student_no} · ${fileName}`,
+    });
+    logTimelineEvent({
+      entity: "document",
+      entityId: document.id,
+      studentNo: document.student_no,
+      eventType: "file_uploaded",
+      title: `Supporting file uploaded: ${fileName}`,
+      description: null,
+      actor: actorName(req.user),
+    });
+
+    res.status(201).json({ file: fileRow(row) });
+  })
+);
+
+router.get("/documents/:id/files", requireAuth, (req, res) => {
+  const document = db.prepare("SELECT * FROM documents WHERE id = ?").get(req.params.id);
+  assert(document, 404, "Document record not found.");
+  assert(canAccessDocumentFiles(req.user, document), 403, "You cannot view files for this document.");
+  const rows = db
+    .prepare("SELECT * FROM file_uploads WHERE document_id = ? ORDER BY created_at DESC, id DESC")
+    .all(document.id);
+  res.json({ files: rows.map(fileRow) });
+});
+
+router.get(
+  "/files/:id",
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const row = db.prepare("SELECT * FROM file_uploads WHERE id = ?").get(req.params.id);
+    assert(row, 404, "File not found.");
+    const allowed =
+      req.user.role === "student"
+        ? req.user.student_no === row.student_no
+        : ["registrar", "custodian", "admin"].includes(req.user.role);
+    assert(allowed, 403, "You cannot access this file.");
+
+    const bytes = await readUpload(row.stored_name);
+    assert(bytes, 404, "That file is no longer available.");
+    res.setHeader("Content-Type", row.mime_type);
+    res.setHeader("Content-Disposition", `attachment; filename="${row.original_name.replace(/["\\\r\n]/g, "_")}"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(bytes);
+  })
+);
 
 /* ------------------------------------------------------------------ */
 /* QR Token Generation                                                 */
