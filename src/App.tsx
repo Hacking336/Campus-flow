@@ -7,6 +7,7 @@ import { AppShell } from "./components/AppShell";
 import { Login } from "./pages/Login";
 import { StudentHome } from "./pages/StudentHome";
 import { StudentRecords } from "./pages/StudentRecords";
+import { DocumentRequestPage } from "./pages/DocumentRequest";
 import { Profile } from "./pages/Profile";
 import { StaffOverview } from "./pages/staff/Overview";
 import { StaffStudents } from "./pages/staff/Students";
@@ -16,6 +17,8 @@ import { StaffUniforms } from "./pages/staff/Uniforms";
 import { StaffInventory } from "./pages/staff/Inventory";
 import { StaffAccounts } from "./pages/staff/Accounts";
 import { StaffSettings } from "./pages/staff/Settings";
+import { StaffAuditLog as AuditLog } from "./pages/staff/AuditLog";
+import { NotificationsPage } from "./pages/Notifications";
 import { Icon } from "./components/Icon";
 
 function Splash() {
@@ -103,6 +106,22 @@ export default function App() {
                     </RequireStudent>
                   }
                 />
+                <Route
+                  path="document-request"
+                  element={
+                    <RequireStudent>
+                      <DocumentRequestPage />
+                    </RequireStudent>
+                  }
+                />
+                <Route
+                  path="notifications"
+                  element={
+                    <RequireStudent>
+                      <NotificationsPage />
+                    </RequireStudent>
+                  }
+                />
                 <Route path="profile" element={<Profile />} />
 
                 <Route
@@ -166,6 +185,14 @@ export default function App() {
                   element={
                     <RequireStaff roles={["admin"]}>
                       <StaffSettings />
+                    </RequireStaff>
+                  }
+                />
+                <Route
+                  path="staff/audit-log"
+                  element={
+                    <RequireStaff roles={["registrar", "custodian", "admin"]}>
+                      <AuditLog />
                     </RequireStaff>
                   }
                 />

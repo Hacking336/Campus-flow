@@ -1264,4 +1264,114 @@ function parseCsv(input) {
   });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* QR Token Generation                                                 */
+/* ------------------------------------------------------------------ */
+
+function generateQrToken() {
+  const rawToken = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(String(rawToken)).digest('hex');
+  return { rawToken, tokenHash };
+}
+
+// POST /api/qr/student - Student generates QR for their own ready request
+router.post('/qr/student', requireAuth, (req, res) => {
+  const studentNo = req.user.student_no;
+  assert(studentNo, 403, 'Student identity required.');
+
+  // Find the student's eligible ready request
+  let request;
+  let entityType;
+
+  // Check documents first
+  const doc = db.prepare("SELECT * FROM documents WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+  if (doc) {
+    request = doc;
+    entityType = 'document';
+  } else {
+    // Check uniforms
+    const uniform = db.prepare("SELECT * FROM uniform_orders WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+    if (uniform) {
+      request = uniform;
+      entityType = 'uniform';
+    }
+  }
+
+  if (!request) {
+    return res.status(400).json({ error: 'No request is currently ready for pick-up.' });
+  }
+
+  // Verify the request belongs to the authenticated student
+  const student = findStudent(studentNo);
+  assert(student, 404, 'Student record not found.');
+  if (request.student_no !== studentNo) {
+    return res.status(403).json({ error: 'Request does not belong to this student.' });
+  }
+
+  const { rawToken, tokenHash } = generateQrToken();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours
+
+  db.prepare(
+    `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(tokenHash, entityType, request.id, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
+
+  // If there was a previous active token for this request, invalidate it
+  db.prepare("UPDATE qr_tokens SET used_at = ? WHERE entity_type = ? AND entity_id = ? AND used_at IS NULL").run(new Date().toISOString(), entityType, request.id);
+
+  logActivity({
+    actor: actorName(req.user),
+    action: 'generated QR token',
+    entity: entityType,
+    entityId: String(request.id),
+    detail: `${entityType} · ${studentNo} · ${request.doc_type || request.category}`,
+  });
+
+  res.json({ token: rawToken, expires_at: expiresAt, entity_type: entityType, entity_id: request.id });
+});
+
+// POST /api/qr/generate - Generate QR token (staff only, for any eligible request)
+router.post('/qr/generate', requireStaff, (req, res) => {
+  const entityType = text(req.body?.entity_type, 20);
+  assert(entityType, 400, 'Entity type is required.');
+  assert(['document', 'uniform'].includes(entityType), 400, "Choose 'document' or 'uniform'.");
+  const entityId = Number(text(req.body?.entity_id, 20));
+  assert(entityId, 400, 'Entity ID is required.');
+  const studentNo = text(req.body?.student_no, 40);
+  assert(studentNo, 400, 'Student number is required.');
+  const student = findStudent(studentNo);
+  assert(student, 404, 'Student record not found.');
+
+  // Verify the request is in a ready state
+  let request;
+  if (entityType === 'document') {
+    request = db.prepare('SELECT * FROM documents WHERE id = ?').get(entityId);
+    assert(request, 404, 'Document not found.');
+    assert(request.student_no === studentNo, 403, 'Document does not belong to this student.');
+    assert(request.status === 'ready', 400, 'Document is not ready for pick-up.');
+  } else {
+    request = db.prepare('SELECT * FROM uniform_orders WHERE id = ?').get(entityId);
+    assert(request, 404, 'Uniform order not found.');
+    assert(request.student_no === studentNo, 403, 'Uniform order does not belong to this student.');
+    assert(request.status === 'ready', 400, 'Uniform order is not ready for pick-up.');
+  }
+
+  const { rawToken, tokenHash } = generateQrToken();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours
+
+  db.prepare(
+    `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(tokenHash, entityType, entityId, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
+
+  logActivity({
+    actor: actorName(req.user),
+    action: 'generated QR token',
+    entity: entityType,
+    entityId: String(entityId),
+    detail: `${entityType} · ${studentNo} · ${request.doc_type || request.category}`,
+  });
+
+  res.json({ token: rawToken, expires_at: expiresAt, entity_type: entityType, entity_id: entityId });
+});
+
 export default router;

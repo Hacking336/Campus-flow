@@ -98,6 +98,7 @@ export function StudentHome() {
             <Link to="/records" className="btn btn-hero-ghost">
               All records
             </Link>
+            <Link to="/document-request" className="btn btn-light" style={{ marginLeft: "16px" }}>Request Document</Link>
           </div>
         </div>
         <div className="student-hero-badge" aria-hidden="true">

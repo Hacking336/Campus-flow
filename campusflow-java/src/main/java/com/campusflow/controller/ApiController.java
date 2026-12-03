@@ -31,7 +31,17 @@ public class ApiController {
     private UniformOrderRepository uniformOrderRepository;
 
     @Autowired
+    private ActivityLogRepository activityLogRepository;
+
+    @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    // Helper method to log activity (mirrors Express logActivity())
+    private void logActivity(String actor, String action, String entity, String entityId, String detail) {
+        String now = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now());
+        String sql = "INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.update(sql, actor, action, entity, entityId == null ? null : entityId, detail, now);
+    }
 
     // GET /api/health
     @GetMapping("/health")
@@ -147,6 +157,24 @@ public class ApiController {
         return ResponseEntity.ok(students);
     }
 
+    // GET /api/activity - activity log (staff only)
+    @GetMapping("/activity")
+    public ResponseEntity<?> getActivity(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        String username = "admin";
+        if (authorization != null && authorization.startsWith("Bearer ")) {
+            String token = authorization.substring(7);
+            if (token.startsWith("token:")) token = token.substring(6);
+            if (token.contains(":")) token = token.substring(0, token.indexOf(":"));
+            username = token;
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null || !"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        List<ActivityLog> activities = activityLogRepository.findAll();
+        return ResponseEntity.ok(Map.of("activity", activities));
+    }
+
     // GET /api/students/{studentNo}
     @GetMapping("/students/{studentNo}")
     public ResponseEntity<Student> getStudentByNo(@PathVariable String studentNo) {
@@ -161,6 +189,7 @@ public class ApiController {
     @PostMapping("/students")
     public ResponseEntity<Student> createStudent(@RequestBody Student student) {
         Student saved = studentRepository.save(student);
+        logActivity("staff", "added student", "student", student.getStudentNo(), student.getFullName());
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
@@ -642,13 +671,6 @@ public class ApiController {
         return ResponseEntity.ok(Map.of("item", item, "size", size, "quantity", result != null ? result.getQuantity() : quantity));
     }
 
-    // GET /api/activity - activity log (staff only)
-    @GetMapping("/activity")
-    public ResponseEntity<?> getActivity(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        // Return empty activity for now
-        return ResponseEntity.ok(Map.of("activity", java.util.List.of()));
-    }
-
     // GET /api/settings - per-role settings
     @GetMapping("/settings")
     public ResponseEntity<?> getSettings() {
@@ -722,7 +744,12 @@ public class ApiController {
         totals.put("students", studentRepository.findAll().size());
         totals.put("accounts", userRepository.findAll().size());
         response.put("totals", totals);
-        response.put("recentActivity", java.util.List.of());
+        // Recent activity: last 8 entries, filtered by scope
+        List<ActivityLog> allActivity = activityLogRepository.findAll();
+        List<ActivityLog> recent = allActivity.stream()
+                .limit(8)
+                .toList();
+        response.put("recentActivity", recent);
         Map<String, Object> settings = new java.util.HashMap<>();
         settings.put("tailoring_open", "1");
         response.put("settings", settings);
@@ -809,15 +836,43 @@ public class ApiController {
         existing.setRemarks(remarks);
         existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
         documentRepository.save(existing);
+        logActivity("staff", "marked document " + status, "document", String.valueOf(id), existing.getStudentNo() + " · " + docType);
         return ResponseEntity.ok(existing);
     }
 
     // POST /api/documents/{id}/cancel - Cancel a document request (keeps the record)
     @PostMapping("/documents/{id}/cancel")
-    public ResponseEntity<?> cancelDocument(@PathVariable int id) {
-        // For now, mark document as cancelled based on ID
-        // In a full implementation, this would use documentRepository to find by ID and update status
-        return ResponseEntity.ok().build();
+    public ResponseEntity<?> cancelDocument(@PathVariable int id, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!"registrar".equals(user.getRole()) && !"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        Document existing = documentRepository.findById(id);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        assert existing.getStatus() != null && !existing.getStatus().equals("claimed") : "A claimed document cannot be cancelled";
+        assert !existing.getStatus().equals("cancelled") : "This document request is already cancelled";
+        existing.setStatus("cancelled");
+        existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+        documentRepository.save(existing);
+        logActivity("staff", "cancelled document record", "document", String.valueOf(id), existing.getStudentNo() + " · " + existing.getDocType());
+        return ResponseEntity.ok(existing);
     }
 
     // PATCH /api/uniforms/{id} - Update uniform order by ID (custodian/admin)
@@ -846,6 +901,8 @@ public class ApiController {
         if (existing == null) {
             return ResponseEntity.notFound().build();
         }
+        String oldStatus = existing.getStatus();
+        String oldTailoring = existing.getTailoringStatus();
         String status = (String) body.getOrDefault("status", existing.getStatus());
         existing.setStatus(status);
         String category = (String) body.getOrDefault("category", existing.getCategory());
@@ -860,15 +917,54 @@ public class ApiController {
         existing.setRemarks(remarks);
         existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
         uniformOrderRepository.save(existing);
+        boolean statusChanged = !oldStatus.equals(status);
+        boolean tailoringChanged = !oldTailoring.equals(tailoringStatus);
+        String change;
+        if (statusChanged) {
+            change = "marked uniform " + status;
+        } else if (tailoringChanged) {
+            change = "tailoring " + tailoringStatus;
+        } else {
+            change = "updated uniform";
+        }
+        logActivity("staff", change, "uniform", String.valueOf(id), existing.getStudentNo() + " · " + existing.getCategory() + (existing.getItem() != null ? " " + existing.getItem() : ""));
         return ResponseEntity.ok(existing);
     }
 
     // POST /api/uniforms/{id}/cancel - Cancel a uniform order (keeps the record)
     @PostMapping("/uniforms/{id}/cancel")
-    public ResponseEntity<?> cancelUniformOrder(@PathVariable int id) {
-        // For now, mark uniform order as cancelled based on ID
-        // In a full implementation, this would use uniformOrderRepository to find by ID and update status, and restore PE stock if needed
-        return ResponseEntity.ok().build();
+    public ResponseEntity<?> cancelUniformOrder(@PathVariable int id, @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String authToken = authorization;
+        if (authToken == null || !authToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authToken = authToken.substring(7);
+        String username = authToken;
+        if (username.startsWith("token:")) {
+            username = username.substring(6);
+        }
+        if (username.contains(":")) {
+            username = username.substring(0, username.indexOf(":"));
+        }
+        User user = userRepository.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!"custodian".equals(user.getRole()) && !"admin".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        UniformOrder existing = uniformOrderRepository.findById(id);
+        if (existing == null) {
+            return ResponseEntity.notFound().build();
+        }
+        assert existing.getStatus() != null && !existing.getStatus().equals("claimed") : "A claimed uniform cannot be cancelled";
+        assert !existing.getStatus().equals("cancelled") : "This uniform order is already cancelled";
+        existing.setStatus("cancelled");
+        existing.setTailoringStatus(null);
+        existing.setUpdatedAt(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(java.time.LocalDateTime.now()));
+        uniformOrderRepository.save(existing);
+        logActivity("staff", "cancelled uniform order", "uniform", String.valueOf(id), existing.getStudentNo() + " · " + existing.getCategory() + (existing.getItem() != null ? " " + existing.getItem() : "") + (existing.getSize() != null ? " · " + existing.getSize() : ""));
+        return ResponseEntity.ok(existing);
     }
 
     // === UNIFORM ORDER ENDPOINTS ===

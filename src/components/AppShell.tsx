@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useApi } from "../lib/useApi";
+import type { Notification } from "../lib/types";
 import { useTheme } from "../context/ThemeContext";
 import { roleLabel } from "../lib/format";
 import { Avatar } from "./ui";
@@ -17,6 +19,7 @@ interface NavItem {
 const studentNav: NavItem[] = [
   { to: "/", label: "Home", icon: "home", end: true },
   { to: "/records", label: "My records", icon: "file" },
+  { to: "/notifications", label: "Notifications", icon: "info" },
 ];
 
 const studentUtilityNav: NavItem[] = [{ to: "/profile", label: "Profile", icon: "user" }];
@@ -31,6 +34,7 @@ const staffNav: NavItem[] = [
 
 const staffUtilityNav: NavItem[] = [
   { to: "/profile", label: "Profile", icon: "user" },
+  { to: "/staff/audit-log", label: "Audit log", icon: "clock" },
   { to: "/staff/accounts", label: "Accounts", icon: "idCard", roles: ["admin"] },
   { to: "/staff/settings", label: "Settings", icon: "settings", roles: ["admin"] },
 ];
@@ -38,6 +42,7 @@ const staffUtilityNav: NavItem[] = [
 const TITLES: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Home", subtitle: "Everything ready for pick-up, in one place" },
   "/records": { title: "My records", subtitle: "Your document requests and uniform orders" },
+  "/notifications": { title: "Notifications", subtitle: "Updates about your requests" },
   "/profile": { title: "Profile", subtitle: "Manage your details, photo and password" },
   "/staff": { title: "Overview", subtitle: "Today's pick-up counters and office activity" },
   "/staff/students": { title: "Students", subtitle: "Search a student number and manage their records" },
@@ -46,6 +51,7 @@ const TITLES: Record<string, { title: string; subtitle?: string }> = {
   "/staff/inventory": { title: "PE inventory", subtitle: "Stock per size and tailoring availability" },
   "/staff/accounts": { title: "Accounts", subtitle: "Staff logins and student account access" },
   "/staff/settings": { title: "Settings", subtitle: "School info, registration and pick-up notes" },
+  "/staff/audit-log": { title: "Audit log", subtitle: "Recent activity across all desks and system changes" },
 };
 
 function titleFor(pathname: string) {
@@ -60,7 +66,20 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { preference, setPreference, resolved } = useTheme();
   const location = useLocation();
+  const { data: notifData, reload: reloadNotif } = useApi<{ notifications: Notification[]; unread_count: number }>(user && user.role === "student" ? "/notifications" : null);
+  const unreadCount = notifData?.unread_count ?? 0;
   const navigate = useNavigate();
+
+  // Poll notifications for student role to keep badge updated
+  useEffect(() => {
+    if (user?.role !== "student") return;
+    const poll = setInterval(() => {
+      reloadNotif();
+    }, 30000);
+    return () => {
+      clearInterval(poll);
+    };
+  }, [user?.role, reloadNotif]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -226,6 +245,14 @@ export function AppShell() {
           ) : null}
 
           <div className="topbar-actions">
+            {user?.role === "student" ? (
+              <Link to="/notifications" className="icon-btn" aria-label="Notifications" title="Notifications">
+                <Icon name="info" size={18} />
+                {unreadCount > 0 ? (
+                  <span className="notification-badge">{unreadCount > 9 ? "9+" : unreadCount}</span>
+                ) : null}
+              </Link>
+            ) : null}
             <button
               type="button"
               className="icon-btn"

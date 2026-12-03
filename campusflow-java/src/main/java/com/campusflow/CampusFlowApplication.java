@@ -20,6 +20,14 @@ public class CampusFlowApplication {
     CommandLineRunner initDatabase(JdbcTemplate jdbcTemplate) {
         return args -> {
             // Create tables
+            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS activity_log (" +
+                "id         INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "actor      TEXT NOT NULL," +
+                "action     TEXT NOT NULL," +
+                "entity     TEXT NOT NULL," +
+                "entity_id  TEXT," +
+                "detail     TEXT," +
+                "created_at TEXT NOT NULL)");
             jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS students (" +
                 "student_no TEXT PRIMARY KEY," +
                 "full_name TEXT NOT NULL," +
@@ -71,6 +79,11 @@ public class CampusFlowApplication {
                 "updated_by TEXT," +
                 "created_at TEXT," +
                 "updated_at TEXT)");
+
+            // Reset autoincrement counters
+            try { jdbcTemplate.execute("DELETE FROM sqlite_sequence WHERE name='documents'"); } catch (Exception e) { /* table may not exist yet */ }
+            try { jdbcTemplate.execute("DELETE FROM sqlite_sequence WHERE name='uniform_orders'"); } catch (Exception e) { /* table may not exist yet */ }
+            try { jdbcTemplate.execute("DELETE FROM sqlite_sequence WHERE name='activity_log'"); } catch (Exception e) { /* table may not exist yet */ }
 
             // Insert seed data
             jdbcTemplate.execute("DELETE FROM uniform_orders");

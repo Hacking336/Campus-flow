@@ -67,6 +67,17 @@ CREATE TABLE IF NOT EXISTS uniform_orders (
     updated_at TEXT
 );
 
+-- Create activity_log table
+CREATE TABLE IF NOT EXISTS activity_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor      TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    entity     TEXT NOT NULL,
+    entity_id  TEXT,
+    detail     TEXT,
+    created_at TEXT NOT NULL
+);
+
 -- Insert students (only if table is empty)
 INSERT OR IGNORE INTO students (student_no, full_name, program, year_level, section, email, created_at, updated_at) VALUES
 ('2024-00101', 'Juan Miguel Reyes', 'BS Information Technology', '3rd Year', 'A', 'juanmiguel.reyes@campus.edu.ph', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),

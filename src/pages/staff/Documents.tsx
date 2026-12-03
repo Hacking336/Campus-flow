@@ -7,6 +7,7 @@ import { dateLabel, DOC_TYPES, formatDate, formatDateTime } from "../../lib/form
 import { EmptyState, PageError, Spinner, StatusTrack } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { CancelRecordModal, DocumentModal } from "../../components/RecordModals";
+import { Timeline } from "../../components/Timeline";
 
 const STATUS_FILTERS = ["all", "requested", "processing", "ready", "claimed", "cancelled"] as const;
 const CANCELLABLE = ["requested", "processing", "ready"];
@@ -20,6 +21,7 @@ export function StaffDocuments() {
   const [debounced, setDebounced] = useState("");
   const [editing, setEditing] = useState<DocumentRecord | null>(null);
   const [cancelling, setCancelling] = useState<DocumentRecord | null>(null);
+  const [timelineDoc, setTimelineDoc] = useState<DocumentRecord | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -158,6 +160,13 @@ export function StaffDocuments() {
                             >
                               <Icon name="edit" size={15} /> Update
                             </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => setTimelineDoc(doc)}
+                            >
+                              <Icon name="clock" size={15} /> Timeline
+                            </button>
                           </div>
                         </td>
                       ) : null}
@@ -192,6 +201,25 @@ export function StaffDocuments() {
           onClose={() => setCancelling(null)}
           onCancelled={reload}
         />
+      ) : null}
+
+      {timelineDoc ? (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setTimelineDoc(null)}>
+          <div className="modal modal-wide" role="dialog" aria-modal="true">
+            <header className="modal-header">
+              <div>
+                <h2>Request timeline</h2>
+                <p>{timelineDoc.full_name} · {timelineDoc.doc_type}</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setTimelineDoc(null)} aria-label="Close">
+                <Icon name="close" size={18} />
+              </button>
+            </header>
+            <div className="modal-body">
+              <Timeline entity="document" entityId={timelineDoc.id} />
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

@@ -13,7 +13,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     assetsDir: "assets",
-    sourcemap: true,
+    sourcemap: false,
   },
   base: process.env.VITE_BASE_PATH || "/",
 });

@@ -45,6 +45,8 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
   const [status, setStatus] = useState(record.status);
   const [dateRequested, setDateRequested] = useState(record.date_requested ?? todayInput());
   const [dateReady, setDateReady] = useState(record.date_ready ?? "");
+  const [estimatedCompletion, setEstimatedCompletion] = useState(record.estimated_completion_date ?? "");
+  const [estimatedNote, setEstimatedNote] = useState(record.estimated_completion_note ?? "");
   const [remarks, setRemarks] = useState(record.remarks ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -62,6 +64,16 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
         remarks,
       };
       await api(`/documents/${record.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      // Save estimated completion date separately
+      if (estimatedCompletion || estimatedNote) {
+        await api(`/documents/${record.id}/estimate`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            estimated_completion_date: estimatedCompletion || null,
+            estimated_completion_note: estimatedNote || null,
+          }),
+        });
+      }
       notify(`${docType} updated.`);
       onSaved();
       onClose();
@@ -147,6 +159,27 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
           </Field>
           <Field label="Date ready" htmlFor="doc-ready" hint="Filled automatically when marked ready.">
             <input id="doc-ready" type="date" value={dateReady} onChange={(event) => setDateReady(event.target.value)} />
+          </Field>
+        </div>
+
+        <div className="form-row">
+          <Field label="Estimated completion" htmlFor="doc-estimate" hint="Set an estimated completion date for the student.">
+            <input
+              id="doc-estimate"
+              type="date"
+              value={estimatedCompletion}
+              onChange={(event) => setEstimatedCompletion(event.target.value)}
+            />
+          </Field>
+          <Field label="Estimate note" htmlFor="doc-estimate-note" hint="Explanation for the estimated date.">
+            <input
+              id="doc-estimate-note"
+              type="text"
+              value={estimatedNote}
+              onChange={(event) => setEstimatedNote(event.target.value)}
+              placeholder="e.g., Waiting for registrar approval"
+              maxLength={500}
+            />
           </Field>
         </div>
 

@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path"; import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ROOT = root;
@@ -11,123 +10,135 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 export const DB_PATH = process.env.DB_FILE || path.join(DATA_DIR, "campusflow.db");
 export const db = new DatabaseSync(DB_PATH);
 
-/* PE stock is kept per piece: P.E. Pants (S–3XL) and P.E. Shirt (XS–3XL) each
-   own their own size list, so the two are never mixed together. */
-export const CREATE_PE_INVENTORY = `
-  CREATE TABLE IF NOT EXISTS pe_inventory (
-    item     TEXT NOT NULL CHECK (item IN ('Pants', 'Shirt')),
-    size     TEXT NOT NULL,
-    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
-    PRIMARY KEY (item, size)
-  );
-`;
+// Phase 1: Core tables
 
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-  PRAGMA busy_timeout = 5000;
+db.exec("PRAGMA journal_mode = WAL");
+db.exec("PRAGMA foreign_keys = ON");
+db.exec("PRAGMA busy_timeout = 5000");
 
-  CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
 
-  CREATE TABLE IF NOT EXISTS students (
-    student_no TEXT PRIMARY KEY,
-    full_name  TEXT NOT NULL,
-    program    TEXT,
-    year_level TEXT,
-    section    TEXT,
-    email      TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS students (student_no TEXT PRIMARY KEY, full_name TEXT NOT NULL, program TEXT, year_level TEXT, section TEXT, email TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
-  CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    role          TEXT NOT NULL CHECK (role IN ('student', 'registrar', 'custodian', 'admin')),
-    full_name     TEXT NOT NULL,
-    email         TEXT,
-    password_hash TEXT NOT NULL,
-    avatar        TEXT,
-    student_no    TEXT REFERENCES students(student_no) ON DELETE CASCADE,
-    created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL CHECK (role IN ('student', 'registrar', 'custodian', 'admin')), full_name TEXT NOT NULL, email TEXT, password_hash TEXT NOT NULL, avatar TEXT, student_no TEXT REFERENCES students(student_no) ON DELETE CASCADE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
-  CREATE TABLE IF NOT EXISTS sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)`);
 
-  CREATE TABLE IF NOT EXISTS documents (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_no     TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE,
-    doc_type       TEXT NOT NULL,
-    status         TEXT NOT NULL DEFAULT 'requested'
-                   CHECK (status IN ('requested', 'processing', 'ready', 'claimed', 'cancelled')),
-    date_requested TEXT,
-    date_ready     TEXT,
-    remarks        TEXT,
-    encoded_by     TEXT NOT NULL,
-    updated_by     TEXT,
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS documents (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, doc_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'processing', 'ready', 'claimed', 'cancelled')), date_requested TEXT, date_ready TEXT, estimated_completion_date TEXT, estimated_completion_note TEXT, remarks TEXT, encoded_by TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
-  CREATE TABLE IF NOT EXISTS uniform_orders (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_no      TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE,
-    category        TEXT NOT NULL CHECK (category IN ('PE', 'General', 'Nursing')),
-    item            TEXT,
-    size            TEXT,
-    status          TEXT NOT NULL DEFAULT 'ordered'
-                    CHECK (status IN ('ordered', 'ready', 'claimed', 'cancelled')),
-    tailoring_status TEXT CHECK (tailoring_status IN ('queued', 'sewing', 'finished')),
-    date_ordered    TEXT NOT NULL,
-    time_ordered    TEXT,
-    remarks         TEXT,
-    inventory_deducted INTEGER NOT NULL DEFAULT 0,
-    encoded_by      TEXT NOT NULL,
-    updated_by      TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS uniform_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, category TEXT NOT NULL CHECK (category IN ('PE', 'General', 'Nursing')), item TEXT, size TEXT, status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered', 'ready', 'claimed', 'cancelled')), tailoring_status TEXT CHECK (tailoring_status IN ('queued', 'sewing', 'finished')), date_ordered TEXT NOT NULL, time_ordered TEXT, remarks TEXT, inventory_deducted INTEGER NOT NULL DEFAULT 0, encoded_by TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
-${CREATE_PE_INVENTORY}
+db.exec(`CREATE TABLE IF NOT EXISTS pe_inventory (item TEXT NOT NULL CHECK (item IN ('Pants', 'Shirt')), size TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0), PRIMARY KEY (item, size))`);
 
-  CREATE TABLE IF NOT EXISTS activity_log (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor      TEXT NOT NULL,
-    action     TEXT NOT NULL,
-    entity     TEXT NOT NULL,
-    entity_id  TEXT,
-    detail     TEXT,
-    created_at TEXT NOT NULL
-  );
+db.exec(`CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL, entity_id TEXT, detail TEXT, created_at TEXT NOT NULL)`);
 
-  CREATE INDEX IF NOT EXISTS idx_documents_student ON documents(student_no);
-  CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
-  CREATE INDEX IF NOT EXISTS idx_uniforms_student ON uniform_orders(student_no);
-  CREATE INDEX IF NOT EXISTS idx_uniforms_status ON uniform_orders(status);
-  CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-`);
+// Phase 1: request timeline
 
-/* Older databases kept a single PE pool with no item column. Split it into a
-   Pants pool and a Shirt pool so stock can be counted per uniform piece. */
+db.exec(`CREATE TABLE IF NOT EXISTS request_timeline (id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, entity_id TEXT NOT NULL, student_no TEXT NOT NULL, event_type TEXT NOT NULL, title TEXT NOT NULL, description TEXT, actor TEXT, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_request_timeline_entity ON request_timeline(entity, entity_id)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_request_timeline_student ON request_timeline(student_no)`);
+
+// Phase 1: notifications
+
+db.exec(`CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, message TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'info', entity TEXT, entity_id TEXT, read_at TEXT, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read_at)`);
+
+// Phase 1: document requirements
+
+db.exec(`CREATE TABLE IF NOT EXISTS document_requirements (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_type TEXT NOT NULL, requirement TEXT NOT NULL, required INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_document_requirements_doc_type ON document_requirements(doc_type)`);
+
+// Phase 1: file uploads
+
+db.exec(`CREATE TABLE IF NOT EXISTS file_uploads (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL, requirement_id INTEGER REFERENCES document_requirements(id) ON DELETE SET NULL, original_name TEXT NOT NULL, stored_name TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_file_uploads_student ON file_uploads(student_no)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_file_uploads_document ON file_uploads(document_id)`);
+
+// Phase 2: New tables
+
+db.exec(`CREATE TABLE IF NOT EXISTS qr_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, student_no TEXT NOT NULL, office TEXT NOT NULL DEFAULT 'Registrar''s Office', expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_hash ON qr_tokens(token_hash)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_entity ON qr_tokens(entity_type, entity_id)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_student ON qr_tokens(student_no)`);
+
+db.exec(`CREATE TABLE IF NOT EXISTS claim_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, student_no TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, receipt_number TEXT NOT NULL UNIQUE, item_description TEXT NOT NULL, office TEXT NOT NULL DEFAULT 'Registrar''s Office', released_to TEXT NOT NULL, released_by TEXT NOT NULL, released_at TEXT NOT NULL, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_claim_receipts_number ON claim_receipts(receipt_number)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_claim_receipts_request ON claim_receipts(request_id)`);
+
+db.exec(`CREATE TABLE IF NOT EXISTS pickup_appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, office TEXT NOT NULL DEFAULT 'Registrar''s Office', date TEXT NOT NULL, time_slot TEXT NOT NULL, capacity INTEGER NOT NULL DEFAULT 1, booked_until TEXT, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_appointments_date ON pickup_appointments(date, time_slot)`);
+
+db.exec(`CREATE TABLE IF NOT EXISTS representative_auths (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL, representative_name TEXT NOT NULL, representative_id_number TEXT, document_authorization TEXT, id_authorization TEXT, status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, approved_at TEXT, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_representative_auths_student ON representative_auths(student_no)`);
+
+// Column additions to existing tables
+
+const docColumns = db.prepare("PRAGMA table_info(documents)").all().map((c) => c.name);
+if (!docColumns.includes("qr_token")) {
+  db.exec("ALTER TABLE documents ADD COLUMN qr_token TEXT;");
+}
+if (!docColumns.includes("pickup_appointment_id")) {
+  db.exec("ALTER TABLE documents ADD COLUMN pickup_appointment_id INTEGER;");
+}
+if (!docColumns.includes("estimated_completion_date")) {
+  db.exec("ALTER TABLE documents ADD COLUMN estimated_completion_date TEXT;");
+}
+if (!docColumns.includes("estimated_completion_note")) {
+  db.exec("ALTER TABLE documents ADD COLUMN estimated_completion_note TEXT;");
+}
+
+const uniformColumns = db.prepare("PRAGMA table_info(uniform_orders)").all().map((c) => c.name);
+if (!uniformColumns.includes("qr_token")) {
+  db.exec("ALTER TABLE uniform_orders ADD COLUMN qr_token TEXT;");
+}
+if (!uniformColumns.includes("pickup_appointment_id")) {
+  db.exec("ALTER TABLE uniform_orders ADD COLUMN pickup_appointment_id INTEGER;");
+}
+
+// Seed initial document requirements if table is empty
+
+const reqCount = db.prepare("SELECT COUNT(*) AS n FROM document_requirements").get().n;
+if (reqCount === 0) {
+  const defaultRequirements = [
+    ["COR", "Valid student ID", 1, 1],
+    ["COR", "Registrar approval signature", 1, 2],
+    ["COR", "Reason for request (remarks)", 1, 3],
+    ["COG", "Valid student ID", 1, 1],
+    ["COG", "No disciplinary record", 1, 2],
+    ["COG", "Registrar approval signature", 1, 3],
+    ["TOR", "Valid student ID", 1, 1],
+    ["TOR", "Program coordinator signature", 1, 2],
+    ["TOR", "Transcript request form", 1, 3],
+    ["Certification", "Valid student ID", 1, 1],
+    ["Certification", "Enrollment verification", 1, 2],
+    ["Certification", "Registrar approval signature", 1, 3],
+    ["Other", "Valid student ID", 1, 1],
+    ["Other", "Request type specified in remarks", 1, 2],
+  ];
+  const insert = db.prepare(`INSERT INTO document_requirements (doc_type, requirement, required, sort_order, created_at) VALUES (?, ?, ?, ?, ?)`);
+  for (const [docType, req, required, sortOrder] of defaultRequirements) {
+    insert.run(docType, req, required, sortOrder, new Date().toISOString());
+  }
+}
+
+// Older PE inventory split
+
 {
   const columns = db.prepare("PRAGMA table_info(pe_inventory)").all();
-  if (columns.length > 0 && !columns.some((column) => column.name === "item")) {
+  if (columns.length > 0 && !columns.some((column) => column.name === "item") && columns.length > 0) {
     const legacy = db.prepare("SELECT size, quantity FROM pe_inventory").all();
-    db.exec("DROP TABLE pe_inventory;");
-    db.exec(CREATE_PE_INVENTORY);
-    const insert = db.prepare(
-      `INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, ?)
-       ON CONFLICT(item, size) DO UPDATE SET quantity = excluded.quantity`
-    );
+    db.exec("DROP TABLE pe_inventory");
+    db.exec("CREATE TABLE IF NOT EXISTS pe_inventory (item TEXT NOT NULL CHECK (item IN ('Pants', 'Shirt')), size TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0), PRIMARY KEY (item, size))");
+    const insert = db.prepare(`INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, ?) ON CONFLICT(item, size) DO UPDATE SET quantity = excluded.quantity`);
     for (const row of legacy) {
       insert.run("Pants", row.size, row.quantity);
       insert.run("Shirt", row.size, row.quantity);
@@ -141,10 +152,7 @@ export function getSetting(key, fallback = null) {
 }
 
 export function setSetting(key, value) {
-  db.prepare(
-    `INSERT INTO settings (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-  ).run(key, String(value));
+  db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, String(value));
 }
 
 export function getSettings() {
@@ -154,8 +162,71 @@ export function getSettings() {
 }
 
 export function logActivity({ actor, action, entity, entityId = null, detail = null }) {
-  db.prepare(
-    `INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(actor, action, entity, entityId === null ? null : String(entityId), detail, new Date().toISOString());
+  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?)`).run(actor, action, entity, entityId === null ? null : String(entityId), detail, new Date().toISOString());
+}
+
+/* ---------- Phase 1 CRUD helpers ---------- */
+
+export function logTimelineEvent({ entity, entityId, studentNo, eventType, title, description, actor }) {
+  db.prepare(`INSERT INTO request_timeline (entity, entity_id, student_no, event_type, title, description, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(entity, entityId, studentNo, eventType, title, description, actor, new Date().toISOString());
+}
+
+export function getTimelineEvents({ entity, entityId, studentNo }) {
+  const where = [];
+  const params = [];
+  if (studentNo) {
+    where.push("student_no = ?");
+    params.push(studentNo);
+  }
+  if (entity) {
+    where.push("entity = ?");
+    params.push(entity);
+  }
+  if (entityId) {
+    where.push("entity_id = ?");
+    params.push(entityId);
+  }
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  return db.prepare(`SELECT * FROM request_timeline ${clause} ORDER BY created_at DESC, id DESC`).all(...params);
+}
+
+export function getUnreadNotifications(userId) {
+  return db.prepare(`SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC`).all(userId);
+}
+
+export function markNotificationRead(notificationId) {
+  db.prepare("UPDATE notifications SET read_at = ? WHERE id = ?").run(new Date().toISOString(), notificationId);
+}
+
+export function markAllNotificationsRead(userId) {
+  db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(new Date().toISOString(), userId);
+}
+
+export function createNotification({ userId, title, message, type = "info", entity, entityId }) {
+  db.prepare(`INSERT INTO notifications (user_id, title, message, type, entity, entity_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(userId, title, message, type, entity, entityId, new Date().toISOString());
+}
+
+export function getDocumentRequirements(docType) {
+  return db.prepare(`SELECT * FROM document_requirements WHERE doc_type = ? ORDER BY sort_order, id`).all(docType);
+}
+
+export function getDocumentRequirementStatus(documentId) {
+  const rows = db.prepare(`SELECT dr.requirement, fu.stored_name IS NOT NULL AS uploaded FROM document_requirements dr LEFT JOIN file_uploads fu ON fu.requirement_id = dr.id AND fu.document_id = ? WHERE dr.doc_type = (SELECT doc_type FROM documents WHERE id = ?)`).all(documentId, documentId);
+  return rows;
+}
+
+export function uploadFile({ studentNo, documentId, requirementId, originalName, storedName, mimeType, sizeBytes, uploadedBy }) {
+  db.prepare(`INSERT INTO file_uploads (student_no, document_id, requirement_id, original_name, stored_name, mime_type, size_bytes, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(studentNo, documentId, requirementId, originalName, storedName, mimeType, sizeBytes, uploadedBy, new Date().toISOString());
+}
+
+/* Seed default PE inventory rows if table is empty and data dir has seed data */
+{
+  const peCount = db.prepare("SELECT COUNT(*) AS n FROM pe_inventory").get().n;
+  if (peCount === 0) {
+    const insert = db.prepare(`INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, ?)`);
+    const pantsSizes = ["S", "M", "L", "XL", "2XL", "3XL"];
+    const shirtSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
+    for (const size of pantsSizes) insert.run("Pants", size, 0);
+    for (const size of shirtSizes) insert.run("Shirt", size, 0);
+  }
 }

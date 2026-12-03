@@ -66,8 +66,8 @@ app.use((err, _req, res, _next) => {
 
 seedDatabase();
 
-app.listen(PORT, "127.0.0.1", () => {
-  console.log(`CampusFlow API listening on http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`CampusFlow API listening on http://0.0.0.0:${PORT}`);
   console.log(`Data directory: ${DATA_DIR}`);
   if (fs.existsSync(path.join(dist, "index.html"))) {
     console.log(`Serving built app from ${dist}`);

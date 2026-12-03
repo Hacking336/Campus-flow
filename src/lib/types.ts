@@ -41,6 +41,8 @@ export interface DocumentRecord {
   status: DocStatus;
   date_requested: string | null;
   date_ready: string | null;
+  estimated_completion_date: string | null;
+  estimated_completion_note: string | null;
   remarks: string | null;
   encoded_by: string;
   updated_by: string | null;
@@ -96,6 +98,52 @@ export interface ActivityEntry {
   entity: string;
   entity_id: string | null;
   detail: string | null;
+  created_at: string;
+}
+
+export interface TimelineEvent {
+  id: number;
+  entity: string;
+  entity_id: string;
+  student_no: string;
+  event_type: string;
+  title: string;
+  description: string | null;
+  actor: string | null;
+  created_at: string;
+}
+
+export interface Notification {
+  id: number;
+  user_id: number;
+  title: string;
+  message: string;
+  type: "info" | "success" | "warning" | "error";
+  entity: string | null;
+  entity_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface DocumentRequirement {
+  id: number;
+  doc_type: string;
+  requirement: string;
+  required: number;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface FileUpload {
+  id: number;
+  student_no: string;
+  document_id: number | null;
+  requirement_id: number | null;
+  original_name: string;
+  stored_name: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
   created_at: string;
 }
 
