@@ -13,7 +13,6 @@ import {
 import { EmptyState, PageError, StatusBadge, StatusTrack } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { Spinner } from "../components/ui";
-import { qrCode } from "../lib/ui-qr";
 
 type Tab = "documents" | "uniforms";
 
