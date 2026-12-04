@@ -13,6 +13,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   setSetting,
+  transaction,
   uploadFile,
 } from "../db.js";
 import { persistUpload, readUpload } from "../durable.js";
@@ -129,6 +130,26 @@ function sizeRangeLabel(item) {
 
 function stockRow(item, size) {
   return db.prepare("SELECT * FROM pe_inventory WHERE item = ? AND size = ?").get(item, size);
+}
+
+/* Stock moves are conditional single statements, so two callers racing for the
+   last piece cannot both succeed: the second UPDATE matches no row and raises a
+   409 that rolls the surrounding order transaction back. */
+function deductStock(item, size) {
+  const info = db
+    .prepare("UPDATE pe_inventory SET quantity = quantity - 1 WHERE item = ? AND size = ? AND quantity > 0")
+    .run(item, size);
+  assert(Number(info.changes) === 1, 409, `No P.E. ${item} size ${size} is left in stock.`);
+}
+
+function restockStock(item, size) {
+  const info = db.prepare("UPDATE pe_inventory SET quantity = quantity + 1 WHERE item = ? AND size = ?").run(item, size);
+  if (Number(info.changes) === 0) {
+    db.prepare(
+      `INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, 1)
+       ON CONFLICT(item, size) DO UPDATE SET quantity = quantity + 1`
+    ).run(item, size);
+  }
 }
 
 function inventoryGroups() {
@@ -871,15 +892,96 @@ router.post("/uniforms", requireRole("custodian", "admin"), (req, res) => {
 
   const data = readUniformBody(req.body);
   const now = new Date().toISOString();
-  const info = db
-    .prepare(
-      `INSERT INTO uniform_orders
-        (student_no, category, item, size, status, tailoring_status, date_ordered, time_ordered,
-         remarks, encoded_by, updated_by, inventory_deducted, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)`
-    )
-    .run(
-      student.student_no,
+
+  // A counter order can be recorded as already handed over. The piece then
+  // leaves the shelf in the same transaction as the order row: if the stock is
+  // gone the order is never created, and if the insert fails the stock returns.
+  const created = transaction(() => {
+    const deducts = data.category === "PE" && data.status === "claimed" && Boolean(data.item && data.size);
+    if (deducts) deductStock(data.item, data.size);
+
+    const info = db
+      .prepare(
+        `INSERT INTO uniform_orders
+          (student_no, category, item, size, status, tailoring_status, date_ordered, time_ordered,
+           remarks, encoded_by, updated_by, inventory_deducted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+      )
+      .run(
+        student.student_no,
+        data.category,
+        data.item,
+        data.size,
+        data.status,
+        data.tailoring,
+        data.dateOrdered,
+        data.timeOrdered,
+        data.remarks,
+        actorName(req.user),
+        deducts ? 1 : 0,
+        now,
+        now
+      );
+
+    logActivity({
+      actor: actorName(req.user),
+      action: "recorded uniform order",
+      entity: "uniform",
+      entityId: Number(info.lastInsertRowid),
+      detail: `${student.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}${data.size ? ` · ${data.size}` : ""}`,
+    });
+
+    return db
+      .prepare(
+        `SELECT u.*, s.full_name, s.program
+           FROM uniform_orders u
+           JOIN students s ON s.student_no = u.student_no
+          WHERE u.id = ?`
+      )
+      .get(info.lastInsertRowid);
+  });
+  res.status(201).json({ uniform: created });
+});
+
+router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
+  // The shelf and the order row move together: a rejected deduction must not
+  // leave an order marked as handed over, and a failed update must not leave
+  // the stock short.
+  const uniform = transaction(() => {
+    const current = db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(req.params.id);
+    assert(current, 404, "Uniform order not found.");
+    const data = readUniformBody(req.body, current);
+    const now = new Date().toISOString();
+
+    const wasDeducted = Boolean(current.inventory_deducted);
+    const wantedPiece =
+      data.category === "PE" && data.item && data.size ? { item: data.item, size: data.size } : null;
+    const heldPiece =
+      current.category === "PE" && current.item && current.size
+        ? { item: current.item, size: current.size }
+        : null;
+    const pieceChanged =
+      !wantedPiece || !heldPiece || wantedPiece.item !== heldPiece.item || wantedPiece.size !== heldPiece.size;
+    const holdsStock = Boolean(wantedPiece) && data.status === "claimed";
+
+    let deducted = wasDeducted ? 1 : 0;
+    if (holdsStock && (!wasDeducted || pieceChanged)) {
+      // Re-keying a claimed P.E. order returns the old piece before taking the
+      // new one; a rollback if the new size is out of stock undoes both.
+      if (wasDeducted && heldPiece) restockStock(heldPiece.item, heldPiece.size);
+      deductStock(wantedPiece.item, wantedPiece.size);
+      deducted = 1;
+    } else if (!holdsStock && wasDeducted) {
+      if (heldPiece) restockStock(heldPiece.item, heldPiece.size);
+      deducted = 0;
+    }
+
+    db.prepare(
+      `UPDATE uniform_orders
+          SET category = ?, item = ?, size = ?, status = ?, tailoring_status = ?, date_ordered = ?,
+              time_ordered = ?, remarks = ?, inventory_deducted = ?, updated_by = ?, updated_at = ?
+        WHERE id = ?`
+    ).run(
       data.category,
       data.item,
       data.size,
@@ -888,107 +990,46 @@ router.post("/uniforms", requireRole("custodian", "admin"), (req, res) => {
       data.dateOrdered,
       data.timeOrdered,
       data.remarks,
+      deducted,
       actorName(req.user),
       now,
-      now
+      current.id
     );
 
-  logActivity({
-    actor: actorName(req.user),
-    action: "recorded uniform order",
-    entity: "uniform",
-    entityId: Number(info.lastInsertRowid),
-    detail: `${student.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}${data.size ? ` · ${data.size}` : ""}`,
-  });
-
-  const created = db
-    .prepare(
-      `SELECT u.*, s.full_name, s.program
-         FROM uniform_orders u
-         JOIN students s ON s.student_no = u.student_no
-        WHERE u.id = ?`
-    )
-    .get(info.lastInsertRowid);
-  res.status(201).json({ uniform: created });
-});
-
-router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
-  const current = db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(req.params.id);
-  assert(current, 404, "Uniform order not found.");
-  const data = readUniformBody(req.body, current);
-  const now = new Date().toISOString();
-
-  let deducted = current.inventory_deducted;
-  if (data.category === "PE" && data.status === "claimed" && !current.inventory_deducted) {
-    const stock = stockRow(data.item, data.size);
-    if (stock && stock.quantity > 0) {
-      db.prepare("UPDATE pe_inventory SET quantity = quantity - 1 WHERE item = ? AND size = ?").run(
-        data.item,
-        data.size
-      );
-    }
-    deducted = 1;
-  } else if (current.status === "claimed" && data.status !== "claimed" && current.inventory_deducted) {
-    if (current.category === "PE" && current.item && current.size) {
-      db.prepare("UPDATE pe_inventory SET quantity = quantity + 1 WHERE item = ? AND size = ?").run(
-        current.item,
-        current.size
-      );
-    }
-    deducted = 0;
-  }
-
-  db.prepare(
-    `UPDATE uniform_orders
-        SET category = ?, item = ?, size = ?, status = ?, tailoring_status = ?, date_ordered = ?,
-            time_ordered = ?, remarks = ?, inventory_deducted = ?, updated_by = ?, updated_at = ?
-      WHERE id = ?`
-  ).run(
-    data.category,
-    data.item,
-    data.size,
-    data.status,
-    data.tailoring,
-    data.dateOrdered,
-    data.timeOrdered,
-    data.remarks,
-    deducted,
-    actorName(req.user),
-    now,
-    current.id
-  );
-
-  if (current.status !== data.status || current.tailoring_status !== data.tailoring) {
-    logActivity({
-      actor: actorName(req.user),
-      action:
-        current.status !== data.status
-          ? `marked uniform ${data.status}`
-          : `tailoring ${data.tailoring}`,
-      entity: "uniform",
-      entityId: current.id,
-      detail: `${current.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}`,
-    });
-    if (current.status !== data.status) {
-      logStatusTimeline({
-        entity: "uniform",
-        entityId: current.id,
-        studentNo: current.student_no,
-        status: data.status,
-        title: `${data.category}${data.item ? ` ${data.item}` : ""}: ${data.status}`,
-        description: data.remarks,
+    if (current.status !== data.status || current.tailoring_status !== data.tailoring) {
+      logActivity({
         actor: actorName(req.user),
-      });
-      notifyStudent(current.student_no, {
-        title: `Uniform order ${data.status}`,
-        message: `Your ${data.category}${data.item ? ` ${data.item}` : ""} order is now marked ${data.status}.`,
-        type: data.status === "ready" ? "success" : data.status === "cancelled" ? "warning" : "info",
+        action:
+          current.status !== data.status
+            ? `marked uniform ${data.status}`
+            : `tailoring ${data.tailoring}`,
         entity: "uniform",
         entityId: current.id,
+        detail: `${current.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}`,
       });
+      if (current.status !== data.status) {
+        logStatusTimeline({
+          entity: "uniform",
+          entityId: current.id,
+          studentNo: current.student_no,
+          status: data.status,
+          title: `${data.category}${data.item ? ` ${data.item}` : ""}: ${data.status}`,
+          description: data.remarks,
+          actor: actorName(req.user),
+        });
+        notifyStudent(current.student_no, {
+          title: `Uniform order ${data.status}`,
+          message: `Your ${data.category}${data.item ? ` ${data.item}` : ""} order is now marked ${data.status}.`,
+          type: data.status === "ready" ? "success" : data.status === "cancelled" ? "warning" : "info",
+          entity: "uniform",
+          entityId: current.id,
+        });
+      }
     }
-  }
-  res.json({ uniform: db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id) });
+
+    return db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id);
+  });
+  res.json({ uniform });
 });
 
 router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res) => {
@@ -997,33 +1038,41 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
   assert(current.status !== "claimed", 409, "A claimed uniform cannot be cancelled — the student already picked it up.");
   assert(current.status !== "cancelled", 409, "This uniform order is already cancelled.");
   const now = new Date().toISOString();
-  db.prepare(
-    "UPDATE uniform_orders SET status = 'cancelled', tailoring_status = NULL, updated_by = ?, updated_at = ? WHERE id = ?"
-  ).run(actorName(req.user), now, current.id);
-  logActivity({
-    actor: actorName(req.user),
-    action: "cancelled uniform order",
-    entity: "uniform",
-    entityId: current.id,
-    detail: `${current.student_no} · ${current.category}${current.item ? ` ${current.item}` : ""}${current.size ? ` · ${current.size}` : ""}`,
+  const uniform = transaction(() => {
+    // If the cancelled order was still holding a P.E. piece, it goes back on
+    // the shelf in the same unit of work as the status change.
+    if (current.inventory_deducted && current.category === "PE" && current.item && current.size) {
+      restockStock(current.item, current.size);
+    }
+    db.prepare(
+      "UPDATE uniform_orders SET status = 'cancelled', tailoring_status = NULL, inventory_deducted = 0, updated_by = ?, updated_at = ? WHERE id = ?"
+    ).run(actorName(req.user), now, current.id);
+    logActivity({
+      actor: actorName(req.user),
+      action: "cancelled uniform order",
+      entity: "uniform",
+      entityId: current.id,
+      detail: `${current.student_no} · ${current.category}${current.item ? ` ${current.item}` : ""}${current.size ? ` · ${current.size}` : ""}`,
+    });
+    logStatusTimeline({
+      entity: "uniform",
+      entityId: current.id,
+      studentNo: current.student_no,
+      status: "cancelled",
+      title: `${current.category}${current.item ? ` ${current.item}` : ""}: cancelled`,
+      description: current.remarks,
+      actor: actorName(req.user),
+    });
+    notifyStudent(current.student_no, {
+      title: "Uniform order cancelled",
+      message: `Your ${current.category}${current.item ? ` ${current.item}` : ""} order was cancelled by the Property Office.`,
+      type: "warning",
+      entity: "uniform",
+      entityId: current.id,
+    });
+    return db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id);
   });
-  logStatusTimeline({
-    entity: "uniform",
-    entityId: current.id,
-    studentNo: current.student_no,
-    status: "cancelled",
-    title: `${current.category}${current.item ? ` ${current.item}` : ""}: cancelled`,
-    description: current.remarks,
-    actor: actorName(req.user),
-  });
-  notifyStudent(current.student_no, {
-    title: "Uniform order cancelled",
-    message: `Your ${current.category}${current.item ? ` ${current.item}` : ""} order was cancelled by the Property Office.`,
-    type: "warning",
-    entity: "uniform",
-    entityId: current.id,
-  });
-  res.json({ uniform: db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id) });
+  res.json({ uniform });
 });
 
 /* ------------------------------------------------------------------ */

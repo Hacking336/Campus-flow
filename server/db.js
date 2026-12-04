@@ -61,13 +61,18 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_file_uploads_document ON file_uploads(do
 
 db.exec(`CREATE TABLE IF NOT EXISTS qr_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, student_no TEXT NOT NULL, office TEXT NOT NULL DEFAULT 'Registrar''s Office', expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL)`);
 
-db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_hash ON qr_tokens(token_hash)`);
+// Phase 12: `token_hash` is declared UNIQUE, so SQLite already maintains a
+// unique index (sqlite_autoindex_qr_tokens_1) on exactly that column. The extra
+// idx_qr_tokens_hash index was a second copy of the same lookup structure.
+db.exec(`DROP INDEX IF EXISTS idx_qr_tokens_hash`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_entity ON qr_tokens(entity_type, entity_id)`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_qr_tokens_student ON qr_tokens(student_no)`);
 
 db.exec(`CREATE TABLE IF NOT EXISTS claim_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, student_no TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, receipt_number TEXT NOT NULL UNIQUE, item_description TEXT NOT NULL, office TEXT NOT NULL DEFAULT 'Registrar''s Office', released_to TEXT NOT NULL, released_by TEXT NOT NULL, released_at TEXT NOT NULL, created_at TEXT NOT NULL)`);
 
-db.exec(`CREATE INDEX IF NOT EXISTS idx_claim_receipts_number ON claim_receipts(receipt_number)`);
+// Phase 12: `receipt_number` is declared UNIQUE, so its unique index already
+// covers this lookup; idx_claim_receipts_number was a duplicate.
+db.exec(`DROP INDEX IF EXISTS idx_claim_receipts_number`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_claim_receipts_request ON claim_receipts(request_id)`);
 
 db.exec(`CREATE TABLE IF NOT EXISTS pickup_appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, office TEXT NOT NULL DEFAULT 'Registrar''s Office', date TEXT NOT NULL, time_slot TEXT NOT NULL, capacity INTEGER NOT NULL DEFAULT 1, booked_until TEXT, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`);
@@ -77,6 +82,91 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_appointments_date ON pickup_appointments
 db.exec(`CREATE TABLE IF NOT EXISTS representative_auths (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL, representative_name TEXT NOT NULL, representative_id_number TEXT, document_authorization TEXT, id_authorization TEXT, status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, approved_at TEXT, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT)`);
 
 db.exec(`CREATE INDEX IF NOT EXISTS idx_representative_auths_student ON representative_auths(student_no)`);
+
+/* ------------------------------------------------------------------ */
+/* Phase 12: transactions and entity-id normalisation                  */
+/* ------------------------------------------------------------------ */
+
+let transactionDepth = 0;
+
+/**
+ * Run `fn` inside a single SQLite transaction. Nested calls use savepoints, so
+ * helpers that manage their own atomicity can be composed safely. Any throw
+ * rolls the whole unit of work back and is re-thrown for the route to report.
+ *
+ * The callback must be synchronous: node:sqlite is synchronous, and awaiting
+ * inside a transaction would let other requests interleave with it.
+ */
+export function transaction(fn) {
+  const depth = transactionDepth;
+  const savepoint = `phase12_sp_${depth}`;
+  if (depth === 0) db.exec("BEGIN IMMEDIATE");
+  else db.exec(`SAVEPOINT ${savepoint}`);
+  transactionDepth = depth + 1;
+  try {
+    const result = fn();
+    if (depth === 0) db.exec("COMMIT");
+    else db.exec(`RELEASE ${savepoint}`);
+    return result;
+  } catch (err) {
+    try {
+      if (depth === 0) db.exec("ROLLBACK");
+      else {
+        db.exec(`ROLLBACK TO ${savepoint}`);
+        db.exec(`RELEASE ${savepoint}`);
+      }
+    } catch {
+      /* the transaction was already rolled back by SQLite */
+    }
+    throw err;
+  } finally {
+    transactionDepth = depth;
+  }
+}
+
+/**
+ * Canonical form of every `entity_id` we store: an integer id is written as
+ * "16", never "16.0" or 16. Non-numeric ids (inventory keys such as
+ * "Pants M", student numbers, usernames) are trimmed and kept as they are.
+ */
+export function normalizeEntityId(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(Math.trunc(value)) : null;
+  }
+  const raw = String(value).trim();
+  if (!raw) return null;
+  const numeric = raw.match(/^([+-]?\d+)(?:\.0+)?$/);
+  if (numeric) return String(Number.parseInt(numeric[1], 10));
+  return raw;
+}
+
+/**
+ * Rewrite legacy `"16.0"` entity ids in place so old timeline, notification and
+ * audit rows stay reachable. Idempotent: only values that change are written.
+ */
+export function normalizeLegacyEntityIds() {
+  let repaired = 0;
+  transaction(() => {
+    for (const table of ["request_timeline", "notifications", "activity_log"]) {
+      const rows = db.prepare(`SELECT id, entity_id FROM ${table} WHERE entity_id LIKE '%.%'`).all();
+      const update = db.prepare(`UPDATE ${table} SET entity_id = ? WHERE id = ?`);
+      for (const row of rows) {
+        const canonical = normalizeEntityId(row.entity_id);
+        if (canonical !== null && canonical !== row.entity_id) {
+          update.run(canonical, row.id);
+          repaired += 1;
+        }
+      }
+    }
+  });
+  return repaired;
+}
+
+const repairedEntityIds = normalizeLegacyEntityIds();
+if (repairedEntityIds > 0) {
+  console.log(`[db] normalised ${repairedEntityIds} legacy entity_id value(s)`);
+}
 
 // Column additions to existing tables
 
@@ -160,13 +250,13 @@ export function getSettings() {
 }
 
 export function logActivity({ actor, action, entity, entityId = null, detail = null }) {
-  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(actor, action, entity, entityId === null ? null : String(entityId), detail, new Date().toISOString());
+  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(actor, action, entity, normalizeEntityId(entityId), detail, new Date().toISOString());
 }
 
 /* ---------- Phase 1 CRUD helpers ---------- */
 
 export function logTimelineEvent({ entity, entityId, studentNo, eventType, title, description, actor }) {
-  db.prepare(`INSERT INTO request_timeline (entity, entity_id, student_no, event_type, title, description, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(entity, entityId, studentNo, eventType, title, description, actor, new Date().toISOString());
+  db.prepare(`INSERT INTO request_timeline (entity, entity_id, student_no, event_type, title, description, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(entity, normalizeEntityId(entityId), studentNo, eventType, title, description, actor, new Date().toISOString());
 }
 
 export function getTimelineEvents({ entity, entityId, studentNo }) {
@@ -180,9 +270,17 @@ export function getTimelineEvents({ entity, entityId, studentNo }) {
     where.push("entity = ?");
     params.push(entity);
   }
-  if (entityId) {
-    where.push("entity_id = ?");
-    params.push(entityId);
+  if (entityId !== null && entityId !== undefined && entityId !== "") {
+    const canonical = normalizeEntityId(entityId);
+    if (canonical !== null && /^-?\d+$/.test(canonical)) {
+      // Match the canonical id and, defensively, a legacy "16.0" row that a
+      // previous write managed to store (the boot migration repairs those).
+      where.push("(entity_id = ? OR entity_id = ?)");
+      params.push(canonical, `${canonical}.0`);
+    } else {
+      where.push("entity_id = ?");
+      params.push(canonical ?? String(entityId));
+    }
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   return db.prepare(`SELECT * FROM request_timeline ${clause} ORDER BY created_at DESC, id DESC`).all(...params);
@@ -201,7 +299,7 @@ export function markAllNotificationsRead(userId) {
 }
 
 export function createNotification({ userId, title, message, type = "info", entity, entityId }) {
-  db.prepare(`INSERT INTO notifications (user_id, title, message, type, entity, entity_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(userId, title, message, type, entity, entityId, new Date().toISOString());
+  db.prepare(`INSERT INTO notifications (user_id, title, message, type, entity, entity_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(userId, title, message, type, entity, normalizeEntityId(entityId), new Date().toISOString());
 }
 
 export function getDocumentRequirements(docType) {
