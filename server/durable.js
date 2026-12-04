@@ -51,6 +51,10 @@ const state = {
   lastHistoryAt: 0,
   lastError: null,
   uploads: 0,
+  // Set when a request arrives while a checkpoint is uploading: the running
+  // copy may predate it, so another pass has to follow.
+  pending: false,
+  pendingReason: null,
 };
 
 export function durabilityStatus() {
@@ -204,18 +208,31 @@ export async function restoreDatabase({ settleMs = 2500 } = {}) {
     await ensureBucket();
 
     let result = { restored: false, reason: "no-remote-object" };
+    let restoredRemoteMs = 0;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const entries = await listObjects("db/");
       const entry = entries.find((item) => item.name === "campusflow.db");
       if (!entry || !entry.id) break;
 
       const remoteMs = remoteUpdatedMs(entry);
-      const localMs = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).mtimeMs : 0;
-      if (localMs && localMs > remoteMs) {
-        log("local database is newer than the mirror; keeping it");
+      // Only the first pass can compare file times: restoring stamps the local
+      // file with "now", so afterwards its mtime says nothing about how old the
+      // copy is. The second pass therefore compares the remote stamp with the
+      // copy already restored, so the final flush of the outgoing container
+      // (uploaded during the settle delay) still wins over a stale restore.
+      const localMs =
+        result.restored || !fs.existsSync(DB_PATH) ? 0 : fs.statSync(DB_PATH).mtimeMs;
+      const remoteIsNewer = result.restored ? remoteMs > restoredRemoteMs : localMs <= remoteMs;
+      if (!remoteIsNewer) {
+        log(
+          result.restored
+            ? "the mirror did not advance during the settle delay; keeping the restored copy"
+            : "local database is newer than the mirror; keeping it"
+        );
         break;
       }
       result = await applyRemoteDatabase(entry);
+      restoredRemoteMs = remoteMs;
       if (attempt === 0 && settleMs > 0) await new Promise((r) => setTimeout(r, settleMs));
       else break;
     }
@@ -236,53 +253,83 @@ export async function restoreDatabase({ settleMs = 2500 } = {}) {
 
 let inFlight = null;
 
+/** One checkpoint + upload pass. */
+async function snapshotOnce(reason) {
+  try {
+    const { db } = await import("./db.js");
+    const students = db.prepare("SELECT COUNT(*) AS n FROM students").get().n;
+    if (!students) {
+      warn("refusing to mirror an empty database; the remote snapshot was left untouched");
+      return { skipped: true, reason: "empty" };
+    }
+    ensureDirs();
+    const tmp = path.join(SNAPSHOT_DIR, `checkpoint-${process.pid}.db`);
+    try {
+      fs.rmSync(tmp, { force: true });
+      db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+      const bytes = fs.readFileSync(tmp);
+      await uploadObject(DB_OBJECT, bytes, "application/vnd.sqlite3");
+      state.lastUploadAt = Date.now();
+      state.uploads += 1;
+      state.lastError = null;
+
+      if (Date.now() - state.lastHistoryAt > HISTORY_INTERVAL_MS) {
+        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "Z");
+        await uploadObject(`${HISTORY_PREFIX}campusflow-${stamp}.db`, bytes, "application/vnd.sqlite3");
+        state.lastHistoryAt = Date.now();
+        await pruneHistory();
+      }
+      return { ok: true, bytes: bytes.length, reason };
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  } catch (err) {
+    state.lastError = err.message;
+    warn(`snapshot failed: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
 /**
  * Checkpoint the open database and upload it. Refuses to upload an empty
  * database so a fresh container can never replace real records with seeds.
+ *
+ * Requests that arrive during an upload are not served by the copy already
+ * running (it was checkpointed before their writes landed); they set a pending
+ * flag so the newest committed state is uploaded in a further pass. Without
+ * this, a write acknowledged while a checkpoint was uploading — including the
+ * last one before a restart — never reached the mirror.
  */
-export async function snapshotDatabase(reason = "scheduled") {
-  if (!durabilityEnabled || state.blocked) return { skipped: true, reason: "disabled" };
-  if (inFlight) return inFlight;
+export function snapshotDatabase(reason = "scheduled") {
+  if (!durabilityEnabled || state.blocked) return Promise.resolve({ skipped: true, reason: "disabled" });
+  if (inFlight) {
+    state.pending = true;
+    state.pendingReason = reason;
+    return inFlight;
+  }
 
-  inFlight = (async () => {
-    try {
-      const { db } = await import("./db.js");
-      const students = db.prepare("SELECT COUNT(*) AS n FROM students").get().n;
-      if (!students) {
-        warn("refusing to mirror an empty database; the remote snapshot was left untouched");
-        return { skipped: true, reason: "empty" };
-      }
-      ensureDirs();
-      const tmp = path.join(SNAPSHOT_DIR, `checkpoint-${process.pid}.db`);
-      try {
-        fs.rmSync(tmp, { force: true });
-        db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-        const bytes = fs.readFileSync(tmp);
-        await uploadObject(DB_OBJECT, bytes, "application/vnd.sqlite3");
-        state.lastUploadAt = Date.now();
-        state.uploads += 1;
-        state.lastError = null;
-
-        if (Date.now() - state.lastHistoryAt > HISTORY_INTERVAL_MS) {
-          const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "Z");
-          await uploadObject(`${HISTORY_PREFIX}campusflow-${stamp}.db`, bytes, "application/vnd.sqlite3");
-          state.lastHistoryAt = Date.now();
-          await pruneHistory();
-        }
-        return { ok: true, bytes: bytes.length, reason };
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
-    } catch (err) {
-      state.lastError = err.message;
-      warn(`snapshot failed: ${err.message}`);
-      return { ok: false, error: err.message };
-    } finally {
-      inFlight = null;
-    }
+  const run = (async () => {
+    let result;
+    let nextReason = reason;
+    let passes = 0;
+    do {
+      state.pending = false;
+      result = await snapshotOnce(nextReason);
+      nextReason = state.pendingReason;
+      passes += 1;
+      // Bounded so a shutdown flush can still finish; anything left over is
+      // picked up by the next scheduled checkpoint.
+    } while (state.pending && !state.blocked && passes < 5);
+    return result;
   })();
 
-  return inFlight;
+  inFlight = run;
+  run
+    .catch(() => {})
+    .then(() => {
+      if (inFlight === run) inFlight = null;
+    });
+  return run;
 }
 
 async function pruneHistory() {
