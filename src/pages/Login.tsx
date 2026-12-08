@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useApi } from "../lib/useApi";
 import { ApiError } from "../lib/api";
 import { Icon } from "../components/Icon";
+import campusBg from "../assets/campus-neon.png";
 import type { Role } from "../lib/types";
 
 interface PublicConfig {
@@ -98,7 +99,7 @@ export function Login() {
   return (
     <div className="login-page">
       <div className="login-shell">
-        <aside className="login-left">
+        <aside className="login-left" style={{ backgroundImage: `linear-gradient(rgba(8,7,13,0.78), rgba(8,7,13,0.92)), url(${campusBg})`, backgroundSize: "cover", backgroundPosition: "center" }}>
           <div className="login-brand">
             <span className="brand-mark brand-mark-lg">
               <span className="brand-bar" />
@@ -137,58 +138,6 @@ export function Login() {
                 </div>
               </div>
             ))}
-          </div>
-
-          <div className="login-campus" aria-hidden="true">
-            <svg viewBox="0 0 640 180" preserveAspectRatio="xMidYMid slice">
-              <defs>
-                <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#120d22" />
-                  <stop offset="100%" stopColor="#08070D" />
-                </linearGradient>
-              </defs>
-              <rect width="640" height="180" fill="url(#sky2)" />
-              {/* ground */}
-              <rect x="0" y="130" width="640" height="50" fill="#0a0912" />
-              {/* trees */}
-              <g fill="#0d0b16">
-                <rect x="40" y="100" width="6" height="40" />
-                <circle cx="43" cy="95" r="18" />
-                <rect x="580" y="105" width="6" height="35" />
-                <circle cx="583" cy="100" r="16" />
-              </g>
-              {/* buildings */}
-              <g fill="#0f0d1a">
-                <rect x="80" y="70" width="120" height="70" />
-                <polygon points="80,70 140,40 200,70" />
-                <rect x="230" y="85" width="150" height="55" />
-                <rect x="400" y="60" width="130" height="80" />
-                <polygon points="400,60 465,30 530,60" />
-              </g>
-              {/* purple windows */}
-              <g fill="#7145E8" opacity="0.85">
-                <rect x="95" y="85" width="12" height="14" rx="2" />
-                <rect x="115" y="85" width="12" height="14" rx="2" />
-                <rect x="135" y="85" width="12" height="14" rx="2" />
-                <rect x="95" y="110" width="12" height="14" rx="2" />
-                <rect x="115" y="110" width="12" height="14" rx="2" />
-                <rect x="245" y="95" width="12" height="14" rx="2" />
-                <rect x="265" y="95" width="12" height="14" rx="2" />
-                <rect x="285" y="95" width="12" height="14" rx="2" />
-                <rect x="305" y="95" width="12" height="14" rx="2" />
-                <rect x="415" y="75" width="12" height="14" rx="2" />
-                <rect x="435" y="75" width="12" height="14" rx="2" />
-                <rect x="455" y="75" width="12" height="14" rx="2" />
-                <rect x="415" y="100" width="12" height="14" rx="2" />
-                <rect x="435" y="100" width="12" height="14" rx="2" />
-              </g>
-              {/* ambient glow */}
-              <radialGradient id="glow" cx="50%" cy="100%" r="60%">
-                <stop offset="0%" stopColor="#7145E8" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#7145E8" stopOpacity="0" />
-              </radialGradient>
-              <rect width="640" height="180" fill="url(#glow)" />
-            </svg>
           </div>
 
           <div className="login-banner">
