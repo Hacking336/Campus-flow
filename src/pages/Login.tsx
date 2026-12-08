@@ -358,7 +358,7 @@ export function Login() {
               <div className="demo-box">
                 <span className="demo-caption">
                   <Icon name="info" size={12} />
-                  Demo accounts · click to fill
+                  DEMO ACCOUNTS • CLICK TO FILL
                 </span>
                 <div className="demo-grid">
                   {DEMO_ACCOUNTS.map((account) => (
