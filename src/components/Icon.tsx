@@ -183,6 +183,23 @@ const paths: Record<string, JSX.Element> = {
       <path d="m12 8 1.4 2.6L16 12l-2.6 1.4L12 16l-1.4-2.6L8 12l2.6-1.4L12 8Z" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+    </>
+  ),
+  qr: (
+    <>
+      <path d="M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3Z" />
+      <path d="M14 14h2v2h-2ZM18 14h3v2h-3ZM14 18h2v3h-2ZM18 18h3v3h-3ZM16 16h2v2h-2Z" />
+    </>
+  ),
 };
 
 interface IconProps extends SVGProps<SVGSVGElement> {
