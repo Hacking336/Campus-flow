@@ -65,7 +65,7 @@
   --danger-soft: #2c1420;
   --sky: #56c0f5;
   --sky-soft: #0d2434;
-  --violet: #b197fc;
+  --violet: #956AFF;
   --violet-soft: #241c3d;
   --rose: #f79ac0;
   --rose-soft: #2b1622;
@@ -2641,8 +2641,8 @@ textarea {
   align-items: stretch;
   justify-content: center;
   padding: 24px;
-  background: #0a0b10;
-  color: #e9edf9;
+  background: #08070D;
+  color: #F5F3FA;
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   background-image:
     radial-gradient(900px 520px at 15% 10%, rgba(123, 66, 246, 0.14), transparent 60%),
@@ -2658,7 +2658,7 @@ textarea {
   border: 1px solid rgba(123, 66, 246, 0.22);
   border-radius: 22px;
   overflow: hidden;
-  background: #0a0b10;
+  background: #08070D;
   box-shadow: 0 40px 100px -40px rgba(123, 66, 246, 0.35), 0 24px 60px -34px rgba(0, 0, 0, 0.6);
   min-height: 640px;
 }
@@ -2673,7 +2673,7 @@ textarea {
   overflow: hidden;
   background:
     radial-gradient(600px 360px at 30% 0%, rgba(123, 66, 246, 0.16), transparent 70%),
-    #0a0b10;
+    #08070D;
   border-right: 1px solid rgba(123, 66, 246, 0.14);
 }
 
@@ -2707,12 +2707,12 @@ textarea {
   color: #ffffff;
 }
 .brand-flow {
-  color: #7b42f6;
+  color: #7145E8;
 }
 .login-brand small {
   display: block;
   font-size: 11.5px;
-  color: #808ba6;
+  color: #A6A1B5;
   margin-top: 1px;
 }
 
@@ -2724,7 +2724,7 @@ textarea {
   padding: 6px 13px;
   border-radius: 999px;
   background: rgba(123, 66, 246, 0.16);
-  color: #b197fc;
+  color: #956AFF;
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -2740,12 +2740,12 @@ textarea {
   max-width: 460px;
 }
 .login-accent {
-  color: #7b42f6;
+  color: #7145E8;
 }
 .login-lede {
   font-size: 14px;
   line-height: 1.6;
-  color: #b5bed6;
+  color: #A6A1B5;
   max-width: 440px;
 }
 
@@ -2779,13 +2779,26 @@ textarea {
   align-items: center;
   justify-content: center;
   background: rgba(123, 66, 246, 0.18);
-  color: #b197fc;
+  color: #956AFF;
   flex: 0 0 auto;
+}
+.login-feature {
+  align-items: flex-start;
+}
+.login-feature-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 .login-feature-title {
   font-size: 13px;
   font-weight: 600;
-  color: #e9edf9;
+  color: #F5F3FA;
+}
+.login-feature-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #A6A1B5;
 }
 
 .login-banner {
@@ -2797,7 +2810,7 @@ textarea {
   border-radius: 12px;
   background: rgba(123, 66, 246, 0.10);
   border: 1px solid rgba(123, 66, 246, 0.22);
-  color: #b197fc;
+  color: #956AFF;
   font-size: 13px;
   font-weight: 500;
   max-width: 460px;
@@ -2814,13 +2827,28 @@ textarea {
   flex: 0 0 auto;
 }
 
+/* campus illustration */
+.login-campus {
+  margin-top: 8px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(113, 69, 232, 0.18);
+  max-width: 460px;
+  background: #08070D;
+}
+.login-campus svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* ---------- Right column ---------- */
 .login-right {
   padding: 44px 46px 30px;
   display: flex;
   flex-direction: column;
   gap: 24px;
-  background: #0f1119;
+  background: #100E19;
 }
 
 .login-card {
@@ -2834,36 +2862,36 @@ textarea {
   color: #ffffff;
 }
 .login-heading p {
-  color: #808ba6;
+  color: #A6A1B5;
   font-size: 13px;
   margin-top: 4px;
 }
 
 .login-right .input-with-icon > svg {
-  color: #808ba6;
+  color: #A6A1B5;
 }
 .login-right input {
-  background: #151825;
+  background: #1A1825;
   border: 1px solid #23263a;
-  color: #e9edf9;
+  color: #F5F3FA;
 }
 .login-right input::placeholder {
   color: #5a6180;
 }
 .login-right input:focus {
-  border-color: #7b42f6;
+  border-color: #7145E8;
   box-shadow: 0 0 0 3px rgba(123, 66, 246, 0.25);
-  background: #1a1e2e;
+  background: #1A1825;
 }
 .login-right .field-label {
-  color: #b5bed6;
+  color: #A6A1B5;
 }
 .login-right .input-action {
-  color: #808ba6;
+  color: #A6A1B5;
 }
 .login-right .input-action:hover {
   background: #1f2436;
-  color: #e9edf9;
+  color: #F5F3FA;
 }
 
 .login-options {
@@ -2877,19 +2905,19 @@ textarea {
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
-  color: #b5bed6;
+  color: #A6A1B5;
   cursor: pointer;
 }
 .login-remember input {
   width: 16px;
   height: 16px;
-  accent-color: #7b42f6;
-  background: #151825;
+  accent-color: #7145E8;
+  background: #1A1825;
   border: 1px solid #23263a;
 }
 
 .login-right .login-submit {
-  background: linear-gradient(135deg, #7b42f6 0%, #5a2dd8 100%);
+  background: linear-gradient(135deg, #7145E8 0%, #5a30b8 100%);
   color: #ffffff;
   border: none;
   box-shadow: 0 10px 28px -8px rgba(123, 66, 246, 0.6);
@@ -2897,7 +2925,7 @@ textarea {
   letter-spacing: 0.01em;
 }
 .login-right .login-submit:hover:not(:disabled) {
-  background: linear-gradient(135deg, #8a55ff 0%, #6a3ae8 100%);
+  background: linear-gradient(135deg, #956AFF 0%, #7a40d8 100%);
   box-shadow: 0 12px 32px -8px rgba(123, 66, 246, 0.75);
   transform: translateY(-1px);
 }
@@ -2907,11 +2935,11 @@ textarea {
 
 .login-right .switch-hint {
   font-size: 12.5px;
-  color: #808ba6;
+  color: #A6A1B5;
   text-align: center;
 }
 .login-right .link-btn {
-  color: #b197fc;
+  color: #956AFF;
 }
 .login-right .alert-error {
   background: rgba(251, 113, 133, 0.12);
@@ -2938,8 +2966,8 @@ textarea {
   position: relative;
   display: inline-block;
   padding: 0 12px;
-  background: #0f1119;
-  color: #808ba6;
+  background: #100E19;
+  color: #A6A1B5;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -2959,7 +2987,7 @@ textarea {
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #808ba6;
+  color: #A6A1B5;
   font-weight: 700;
 }
 .login-right .demo-grid {
@@ -2972,27 +3000,27 @@ textarea {
   align-items: center;
   gap: 9px;
   border: 1px solid #23263a;
-  background: #151825;
+  background: #1A1825;
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 11.5px;
-  color: #b5bed6;
+  color: #A6A1B5;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
   text-align: left;
 }
 .login-right .demo-account:hover {
-  border-color: #7b42f6;
+  border-color: #7145E8;
   background: rgba(123, 66, 246, 0.10);
   transform: translateY(-1px);
 }
 .login-right .demo-account span {
   font-weight: 600;
-  color: #e9edf9;
+  color: #F5F3FA;
   font-size: 12px;
 }
 .login-right .demo-account small {
   font-size: 10.5px;
-  color: #808ba6;
+  color: #A6A1B5;
   font-family: ui-monospace, monospace;
 }
 .login-right .demo-account-icon {
@@ -3003,7 +3031,7 @@ textarea {
   align-items: center;
   justify-content: center;
   background: rgba(123, 66, 246, 0.18);
-  color: #b197fc;
+  color: #956AFF;
   flex: 0 0 auto;
 }
 .login-right .demo-account-copy {
@@ -3024,7 +3052,7 @@ textarea {
   justify-content: center;
   gap: 10px;
   font-size: 11.5px;
-  color: #808ba6;
+  color: #A6A1B5;
   flex-wrap: wrap;
 }
 .login-footer-row span {
@@ -3058,7 +3086,7 @@ textarea {
     border-right: none;
     border-bottom: 1px solid rgba(123, 66, 246, 0.14);
   }
-  .login-campus-bg { display: none; }
+  .login-campus { display: none; }
 }
 @media (max-width: 520px) {
   .login-page { padding: 12px; }
@@ -3066,6 +3094,12 @@ textarea {
   .login-hero { font-size: 26px; }
 }
 
+
+@media (prefers-reduced-motion: reduce) {
+  .login-shell { animation: none; }
+  .login-feature, .login-right .login-submit, .login-right .demo-account { transition: none; }
+  .login-feature:hover, .login-right .login-submit:hover:not(:disabled), .login-right .demo-account:hover { transform: none; }
+}
 
 /* ---------------------------------------------------------- */
 /* Modal                                                      */
@@ -4601,7 +4635,7 @@ textarea {
   --danger-soft: #2c1420;
   --sky: #7aa7ff;
   --sky-soft: #131f38;
-  --violet: #b197fc;
+  --violet: #956AFF;
   --violet-soft: #241c3d;
   --rose: #f79ac0;
   --rose-soft: #2b1622;

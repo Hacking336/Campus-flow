@@ -15,15 +15,15 @@ interface PublicConfig {
 const DEMO_ACCOUNTS: { label: string; identifier: string; password: string; role: Role }[] = [
   { label: "Student", identifier: "2024-00101", password: "Campus123", role: "student" },
   { label: "Registrar", identifier: "registrar", password: "registrar123", role: "registrar" },
-  { label: "Property office", identifier: "custodian", password: "custodian123", role: "custodian" },
+  { label: "Property Office", identifier: "custodian", password: "custodian123", role: "custodian" },
   { label: "Admin", identifier: "admin", password: "admin123", role: "admin" },
 ];
 
-const FEATURES: { icon: string; title: string }[] = [
-  { icon: "file", title: "Request & Track" },
-  { icon: "bell", title: "Stay Notified" },
-  { icon: "shield", title: "Secure & Private" },
-  { icon: "qr", title: "Easy Pick-up" },
+const FEATURES: { icon: string; title: string; description: string }[] = [
+  { icon: "file", title: "Request & Track", description: "Submit requests and track their real-time status." },
+  { icon: "bell", title: "Stay Notified", description: "Get updates on your requests and pick-ups." },
+  { icon: "shield", title: "Secure & Private", description: "Your account and records are protected." },
+  { icon: "qr", title: "Easy Pick-up", description: "Show your QR pass and claim with ease." },
 ];
 
 export function Login() {
@@ -99,22 +99,6 @@ export function Login() {
     <div className="login-page">
       <div className="login-shell">
         <aside className="login-left">
-          <div className="login-campus-bg" aria-hidden="true">
-            <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
-              {/* faint blocky abstract purple shapes */}
-              <g fill="#7b42f6" opacity="0.18">
-                <rect x="40" y="60" width="120" height="90" rx="6" transform="rotate(-12 100 105)" />
-                <rect x="480" y="40" width="100" height="70" rx="6" transform="rotate(8 530 75)" />
-                <rect x="200" y="260" width="140" height="60" rx="6" transform="rotate(-6 270 290)" />
-                <rect x="500" y="230" width="90" height="80" rx="6" transform="rotate(14 545 270)" />
-              </g>
-              <g fill="#5a2dd8" opacity="0.12">
-                <rect x="300" y="90" width="80" height="110" rx="6" transform="rotate(20 340 145)" />
-                <rect x="120" y="200" width="110" height="50" rx="6" transform="rotate(-18 175 225)" />
-              </g>
-            </svg>
-          </div>
-
           <div className="login-brand">
             <span className="brand-mark brand-mark-lg">
               <span className="brand-bar" />
@@ -147,9 +131,64 @@ export function Login() {
                 <span className="login-feature-icon">
                   <Icon name={f.icon} size={18} />
                 </span>
-                <span className="login-feature-title">{f.title}</span>
+                <div className="login-feature-text">
+                  <span className="login-feature-title">{f.title}</span>
+                  <span className="login-feature-desc">{f.description}</span>
+                </div>
               </div>
             ))}
+          </div>
+
+          <div className="login-campus" aria-hidden="true">
+            <svg viewBox="0 0 640 180" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#120d22" />
+                  <stop offset="100%" stopColor="#08070D" />
+                </linearGradient>
+              </defs>
+              <rect width="640" height="180" fill="url(#sky2)" />
+              {/* ground */}
+              <rect x="0" y="130" width="640" height="50" fill="#0a0912" />
+              {/* trees */}
+              <g fill="#0d0b16">
+                <rect x="40" y="100" width="6" height="40" />
+                <circle cx="43" cy="95" r="18" />
+                <rect x="580" y="105" width="6" height="35" />
+                <circle cx="583" cy="100" r="16" />
+              </g>
+              {/* buildings */}
+              <g fill="#0f0d1a">
+                <rect x="80" y="70" width="120" height="70" />
+                <polygon points="80,70 140,40 200,70" />
+                <rect x="230" y="85" width="150" height="55" />
+                <rect x="400" y="60" width="130" height="80" />
+                <polygon points="400,60 465,30 530,60" />
+              </g>
+              {/* purple windows */}
+              <g fill="#7145E8" opacity="0.85">
+                <rect x="95" y="85" width="12" height="14" rx="2" />
+                <rect x="115" y="85" width="12" height="14" rx="2" />
+                <rect x="135" y="85" width="12" height="14" rx="2" />
+                <rect x="95" y="110" width="12" height="14" rx="2" />
+                <rect x="115" y="110" width="12" height="14" rx="2" />
+                <rect x="245" y="95" width="12" height="14" rx="2" />
+                <rect x="265" y="95" width="12" height="14" rx="2" />
+                <rect x="285" y="95" width="12" height="14" rx="2" />
+                <rect x="305" y="95" width="12" height="14" rx="2" />
+                <rect x="415" y="75" width="12" height="14" rx="2" />
+                <rect x="435" y="75" width="12" height="14" rx="2" />
+                <rect x="455" y="75" width="12" height="14" rx="2" />
+                <rect x="415" y="100" width="12" height="14" rx="2" />
+                <rect x="435" y="100" width="12" height="14" rx="2" />
+              </g>
+              {/* ambient glow */}
+              <radialGradient id="glow" cx="50%" cy="100%" r="60%">
+                <stop offset="0%" stopColor="#7145E8" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="#7145E8" stopOpacity="0" />
+              </radialGradient>
+              <rect width="640" height="180" fill="url(#glow)" />
+            </svg>
           </div>
 
           <div className="login-banner">
