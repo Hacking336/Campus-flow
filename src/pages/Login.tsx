@@ -101,41 +101,16 @@ export function Login() {
         <aside className="login-left">
           <div className="login-campus-bg" aria-hidden="true">
             <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
-              <defs>
-                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#1a1030" />
-                  <stop offset="100%" stopColor="#0a0b10" />
-                </linearGradient>
-              </defs>
-              <rect width="640" height="360" fill="url(#sky)" />
-              {/* campus silhouette */}
-              <g fill="#0d0f1a">
-                <rect x="0" y="230" width="640" height="130" />
-                <rect x="60" y="150" width="90" height="90" />
-                <polygon points="60,150 105,110 150,150" />
-                <rect x="180" y="170" width="120" height="70" />
-                <rect x="320" y="140" width="100" height="100" />
-                <polygon points="320,140 370,100 420,140" />
-                <rect x="450" y="180" width="130" height="60" />
+              {/* faint blocky abstract purple shapes */}
+              <g fill="#7b42f6" opacity="0.18">
+                <rect x="40" y="60" width="120" height="90" rx="6" transform="rotate(-12 100 105)" />
+                <rect x="480" y="40" width="100" height="70" rx="6" transform="rotate(8 530 75)" />
+                <rect x="200" y="260" width="140" height="60" rx="6" transform="rotate(-6 270 290)" />
+                <rect x="500" y="230" width="90" height="80" rx="6" transform="rotate(14 545 270)" />
               </g>
-              {/* glowing windows */}
-              <g fill="#7b42f6" opacity="0.85">
-                <rect x="72" y="165" width="12" height="14" rx="1" />
-                <rect x="96" y="165" width="12" height="14" rx="1" />
-                <rect x="120" y="165" width="12" height="14" rx="1" />
-                <rect x="72" y="195" width="12" height="14" rx="1" />
-                <rect x="96" y="195" width="12" height="14" rx="1" />
-                <rect x="195" y="185" width="14" height="16" rx="1" />
-                <rect x="225" y="185" width="14" height="16" rx="1" />
-                <rect x="255" y="185" width="14" height="16" rx="1" />
-                <rect x="335" y="155" width="14" height="16" rx="1" />
-                <rect x="365" y="155" width="14" height="16" rx="1" />
-                <rect x="395" y="155" width="14" height="16" rx="1" />
-                <rect x="335" y="190" width="14" height="16" rx="1" />
-                <rect x="465" y="195" width="14" height="14" rx="1" />
-                <rect x="495" y="195" width="14" height="14" rx="1" />
-                <rect x="525" y="195" width="14" height="14" rx="1" />
-                <rect x="555" y="195" width="14" height="14" rx="1" />
+              <g fill="#5a2dd8" opacity="0.12">
+                <rect x="300" y="90" width="80" height="110" rx="6" transform="rotate(20 340 145)" />
+                <rect x="120" y="200" width="110" height="50" rx="6" transform="rotate(-18 175 225)" />
               </g>
             </svg>
           </div>
