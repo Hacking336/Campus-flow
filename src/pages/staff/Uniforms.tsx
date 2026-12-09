@@ -119,6 +119,7 @@ export function StaffUniforms() {
                     <th>Student</th>
                     <th>Uniform</th>
                     <th>Size</th>
+                    <th>Qty</th>
                     <th>Progress</th>
                     <th>Tailoring</th>
                     <th>Ordered</th>
@@ -143,6 +144,7 @@ export function StaffUniforms() {
                         </div>
                       </td>
                       <td>{uniform.size || <span className="muted">—</span>}</td>
+                      <td>{uniform.quantity ?? 1}</td>
                       <td>
                         <StatusTrack kind="uniform" status={uniform.status} compact />
                       </td>

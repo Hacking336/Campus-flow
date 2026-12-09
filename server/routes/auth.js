@@ -76,6 +76,8 @@ router.post("/register", (req, res) => {
   assert(student, 404, "That student number is not on the enrolled students list. Please visit the Registrar's Office.");
   const existing = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(student.student_no);
   assert(!existing, 409, "An account already exists for this student number. Please sign in or ask the admin to reset your password.");
+  const existingName = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE").get(student.full_name);
+  assert(!existingName, 409, "An account with that name already exists. Please sign in or ask the admin to reset your password.");
 
   const now = new Date().toISOString();
   const info = db

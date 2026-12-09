@@ -135,20 +135,25 @@ function stockRow(item, size) {
 /* Stock moves are conditional single statements, so two callers racing for the
    last piece cannot both succeed: the second UPDATE matches no row and raises a
    409 that rolls the surrounding order transaction back. */
-function deductStock(item, size) {
+function deductStock(item, size, quantity = 1) {
+  const qty = Math.max(1, Number(quantity) || 1);
+  const row = db.prepare("SELECT quantity FROM pe_inventory WHERE item = ? AND size = ?").get(item, size);
+  const available = row ? Number(row.quantity) : 0;
+  assert(available >= qty, 409, `Only ${available} P.E. ${item} size ${size} left in stock.`);
   const info = db
-    .prepare("UPDATE pe_inventory SET quantity = quantity - 1 WHERE item = ? AND size = ? AND quantity > 0")
-    .run(item, size);
+    .prepare("UPDATE pe_inventory SET quantity = quantity - ? WHERE item = ? AND size = ? AND quantity >= ?")
+    .run(qty, item, size, qty);
   assert(Number(info.changes) === 1, 409, `No P.E. ${item} size ${size} is left in stock.`);
 }
 
-function restockStock(item, size) {
-  const info = db.prepare("UPDATE pe_inventory SET quantity = quantity + 1 WHERE item = ? AND size = ?").run(item, size);
+function restockStock(item, size, quantity = 1) {
+  const qty = Math.max(1, Number(quantity) || 1);
+  const info = db.prepare("UPDATE pe_inventory SET quantity = quantity + ? WHERE item = ? AND size = ?").run(qty, item, size);
   if (Number(info.changes) === 0) {
     db.prepare(
-      `INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, 1)
-       ON CONFLICT(item, size) DO UPDATE SET quantity = quantity + 1`
-    ).run(item, size);
+      `INSERT INTO pe_inventory (item, size, quantity) VALUES (?, ?, ?)
+       ON CONFLICT(item, size) DO UPDATE SET quantity = quantity + ?`
+    ).run(item, size, qty, qty);
   }
 }
 
@@ -363,6 +368,15 @@ router.post("/students", requireRole("registrar", "custodian", "admin"), (req, r
   assert(fullName, 400, "Full name is required.");
   assert(!findStudent(studentNo), 409, "A student with that student number already exists.");
 
+  if (req.body?.create_account && req.user.role !== "custodian") {
+    const exists = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(studentNo);
+    assert(!exists, 409, "An account with that username already exists.");
+    const nameTaken = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE").get(fullName);
+    assert(!nameTaken, 409, "An account with that name already exists.");
+    const password = String(req.body?.password || getSetting("default_student_password", "Campus123"));
+    assert(password.length >= 6, 400, "Default password must be at least 6 characters.");
+  }
+
   const now = new Date().toISOString();
   const email = text(req.body?.email, 120);
   const info = db
@@ -383,10 +397,7 @@ router.post("/students", requireRole("registrar", "custodian", "admin"), (req, r
 
   let account = null;
   if (req.body?.create_account && req.user.role !== "custodian") {
-    const exists = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(studentNo);
-    assert(!exists, 409, "An account with that username already exists.");
     const password = String(req.body?.password || getSetting("default_student_password", "Campus123"));
-    assert(password.length >= 6, 400, "Default password must be at least 6 characters.");
     db.prepare(
       `INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at)
        VALUES (?, 'student', ?, ?, ?, NULL, ?, ?, ?)`
@@ -514,6 +525,10 @@ router.post("/students/:studentNo/account", requireRole("registrar", "admin"), (
   assert(password.length >= 6, 400, "Password must be at least 6 characters.");
   const existing = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(student.student_no);
   const now = new Date().toISOString();
+  if (!existing) {
+    const nameTaken = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE").get(student.full_name);
+    assert(!nameTaken, 409, "An account with that name already exists.");
+  }
   if (existing) {
     db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
       hashPassword(password),
@@ -606,7 +621,10 @@ router.post("/students/import", requireRole("registrar", "admin"), (req, res) =>
         const hasUser = db
           .prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
           .get(studentNo);
-        if (!hasUser) {
+        const nameTaken = db
+          .prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE")
+          .get(fullName);
+        if (!hasUser && !nameTaken) {
           const student = findStudent(studentNo);
           db.prepare(
             `INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at)
@@ -870,12 +888,18 @@ function readUniformBody(body, current = {}) {
   const dateOrdered = body.date_ordered !== undefined ? dateValue(body.date_ordered, "Date ordered") : current.date_ordered || todayString();
   const timeOrdered = body.time_ordered !== undefined ? timeValue(body.time_ordered, "Time ordered") : current.time_ordered || nowTimeString();
 
+  const quantity = body.quantity !== undefined
+    ? Number(body.quantity)
+    : (current.quantity !== undefined ? Number(current.quantity) : 1);
+  assert(Number.isInteger(quantity) && quantity >= 1, 400, "Quantity must be a positive whole number.");
+
   return {
     category,
     item,
     size,
     tailoring,
     status,
+    quantity,
     dateOrdered,
     timeOrdered,
     remarks: body.remarks !== undefined ? text(body.remarks, 500) : current.remarks ?? null,
@@ -898,20 +922,21 @@ router.post("/uniforms", requireRole("custodian", "admin"), (req, res) => {
   // gone the order is never created, and if the insert fails the stock returns.
   const created = transaction(() => {
     const deducts = data.category === "PE" && data.status === "claimed" && Boolean(data.item && data.size);
-    if (deducts) deductStock(data.item, data.size);
+    if (deducts) deductStock(data.item, data.size, data.quantity);
 
     const info = db
       .prepare(
         `INSERT INTO uniform_orders
-          (student_no, category, item, size, status, tailoring_status, date_ordered, time_ordered,
+          (student_no, category, item, size, quantity, status, tailoring_status, date_ordered, time_ordered,
            remarks, encoded_by, updated_by, inventory_deducted, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
       )
       .run(
         student.student_no,
         data.category,
         data.item,
         data.size,
+        data.quantity,
         data.status,
         data.tailoring,
         data.dateOrdered,
@@ -954,6 +979,8 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
     const now = new Date().toISOString();
 
     const wasDeducted = Boolean(current.inventory_deducted);
+    const oldQuantity = Math.max(1, Number(current.quantity) || 1);
+    const newQuantity = Math.max(1, Number(data.quantity) || 1);
     const wantedPiece =
       data.category === "PE" && data.item && data.size ? { item: data.item, size: data.size } : null;
     const heldPiece =
@@ -965,26 +992,35 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
     const holdsStock = Boolean(wantedPiece) && data.status === "claimed";
 
     let deducted = wasDeducted ? 1 : 0;
-    if (holdsStock && (!wasDeducted || pieceChanged)) {
-      // Re-keying a claimed P.E. order returns the old piece before taking the
-      // new one; a rollback if the new size is out of stock undoes both.
-      if (wasDeducted && heldPiece) restockStock(heldPiece.item, heldPiece.size);
-      deductStock(wantedPiece.item, wantedPiece.size);
+    if (holdsStock) {
+      if (wasDeducted && heldPiece) {
+        if (pieceChanged) {
+          restockStock(heldPiece.item, heldPiece.size, oldQuantity);
+          deductStock(wantedPiece.item, wantedPiece.size, newQuantity);
+        } else if (newQuantity !== oldQuantity) {
+          const delta = newQuantity - oldQuantity;
+          if (delta > 0) deductStock(wantedPiece.item, wantedPiece.size, delta);
+          else if (delta < 0) restockStock(wantedPiece.item, wantedPiece.size, -delta);
+        }
+      } else {
+        deductStock(wantedPiece.item, wantedPiece.size, newQuantity);
+      }
       deducted = 1;
     } else if (!holdsStock && wasDeducted) {
-      if (heldPiece) restockStock(heldPiece.item, heldPiece.size);
+      if (heldPiece) restockStock(heldPiece.item, heldPiece.size, oldQuantity);
       deducted = 0;
     }
 
     db.prepare(
       `UPDATE uniform_orders
-          SET category = ?, item = ?, size = ?, status = ?, tailoring_status = ?, date_ordered = ?,
+          SET category = ?, item = ?, size = ?, quantity = ?, status = ?, tailoring_status = ?, date_ordered = ?,
               time_ordered = ?, remarks = ?, inventory_deducted = ?, updated_by = ?, updated_at = ?
         WHERE id = ?`
     ).run(
       data.category,
       data.item,
       data.size,
+      newQuantity,
       data.status,
       data.tailoring,
       data.dateOrdered,
@@ -1042,7 +1078,7 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
     // If the cancelled order was still holding a P.E. piece, it goes back on
     // the shelf in the same unit of work as the status change.
     if (current.inventory_deducted && current.category === "PE" && current.item && current.size) {
-      restockStock(current.item, current.size);
+      restockStock(current.item, current.size, current.quantity || 1);
     }
     db.prepare(
       "UPDATE uniform_orders SET status = 'cancelled', tailoring_status = NULL, inventory_deducted = 0, updated_by = ?, updated_at = ? WHERE id = ?"
@@ -1323,6 +1359,8 @@ router.post("/users", requireRole("admin"), (req, res) => {
   assert(password.length >= 6, 400, "Password must be at least 6 characters.");
   const existing = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(username);
   assert(!existing, 409, "That username is already taken.");
+  const existingName = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE").get(fullName);
+  assert(!existingName, 409, "An account with that name already exists.");
   const email = text(req.body?.email, 120);
   if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
   const now = new Date().toISOString();
@@ -1348,6 +1386,10 @@ router.patch("/users/:id", requireRole("admin"), (req, res) => {
   assert(target, 404, "Account not found.");
   const fullName = req.body?.full_name !== undefined ? text(req.body.full_name, 80) : target.full_name;
   assert(fullName, 400, "Full name cannot be empty.");
+  if (fullName.toLowerCase() !== String(target.full_name || "").toLowerCase()) {
+    const nameTaken = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE AND id <> ?").get(fullName, target.id);
+    assert(!nameTaken, 409, "An account with that name already exists.");
+  }
   const email = req.body?.email !== undefined ? text(req.body.email, 120) : target.email;
   if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
 

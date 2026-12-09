@@ -2637,10 +2637,13 @@ textarea {
 
 .login-page {
   min-height: 100vh;
+  min-height: 100svh;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: center;
-  padding: 24px;
+  justify-content: safe center;
+  padding: 32px 24px;
+  overflow-y: auto;
   background: #08070D;
   color: #F5F3FA;
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -2655,12 +2658,18 @@ textarea {
   margin: auto;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  grid-template-rows: auto auto;
   border: 1px solid rgba(123, 66, 246, 0.22);
   border-radius: 22px;
   overflow: hidden;
   background: #08070D;
   box-shadow: 0 40px 100px -40px rgba(123, 66, 246, 0.35), 0 24px 60px -34px rgba(0, 0, 0, 0.6);
-  min-height: 640px;
+}
+.login-footer {
+  grid-column: 1 / -1;
+  padding: 18px 24px 22px;
+  border-top: 1px solid rgba(123, 66, 246, 0.14);
+  background: #08070D;
 }
 
 /* ---------- Left column ---------- */
@@ -2836,10 +2845,11 @@ textarea {
   max-width: 460px;
   background: #08070D;
 }
-.login-campus svg {
+.login-campus img {
   width: 100%;
   height: auto;
   display: block;
+  object-fit: cover;
 }
 
 /* ---------- Right column ---------- */
@@ -3042,9 +3052,10 @@ textarea {
 
 /* footer */
 .login-footer {
-  margin-top: auto;
+  margin-top: 0;
   display: grid;
   gap: 8px;
+  text-align: center;
 }
 .login-footer-row {
   display: flex;

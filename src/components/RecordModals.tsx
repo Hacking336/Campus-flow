@@ -225,6 +225,7 @@ export function UniformModal({ studentNo, studentName, record, onClose, onSaved 
   const [category, setCategory] = useState<"PE" | "General" | "Nursing">(record.category);
   const [item, setItem] = useState<"Pants" | "Shirt">((record.item as "Pants" | "Shirt") ?? "Shirt");
   const [size, setSize] = useState(record.size ?? "M");
+  const [quantity, setQuantity] = useState(record.quantity ?? 1);
   const [status, setStatus] = useState(record.status);
   const [tailoring, setTailoring] = useState(record.tailoring_status ?? "queued");
   const [dateOrdered, setDateOrdered] = useState(record.date_ordered ?? todayInput());
@@ -252,6 +253,7 @@ export function UniformModal({ studentNo, studentName, record, onClose, onSaved 
         category,
         item: isPE ? item : null,
         size: isPE ? size : null,
+        quantity: isPE ? quantity : 1,
         status,
         tailoring_status: isPE ? null : tailoring,
         date_ordered: dateOrdered,
@@ -346,6 +348,16 @@ export function UniformModal({ studentNo, studentName, record, onClose, onSaved 
                   : "P.E. Shirt comes in XS to 3XL."}
               </span>
             </div>
+
+            <Field label="Quantity" htmlFor="uniform-quantity">
+              <input
+                id="uniform-quantity"
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))}
+              />
+            </Field>
           </>
         ) : (
           <Field label="Tailoring status" htmlFor="uniform-tailoring">
@@ -463,6 +475,7 @@ export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) 
   const [category, setCategory] = useState<"PE" | "General" | "Nursing">("PE");
   const [item, setItem] = useState<"Pants" | "Shirt">("Shirt");
   const [size, setSize] = useState("M");
+  const [quantity, setQuantity] = useState(1);
   const [tailoring, setTailoring] = useState("queued");
   const [dateOrdered, setDateOrdered] = useState(todayInput());
   const [timeOrdered, setTimeOrdered] = useState(nowInputTime());
@@ -517,6 +530,7 @@ export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) 
           category,
           item: isPE ? item : null,
           size: isPE ? size : null,
+          quantity: isPE ? quantity : 1,
           tailoring_status: isPE ? null : tailoring,
           status: "ordered",
           date_ordered: dateOrdered,
@@ -674,6 +688,16 @@ export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) 
                 ))}
               </div>
             </div>
+
+            <Field label="Quantity" htmlFor="new-uniform-quantity">
+              <input
+                id="new-uniform-quantity"
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))}
+              />
+            </Field>
           </>
         ) : (
           <Field label="Tailoring status" htmlFor="new-uniform-tailoring">
@@ -754,22 +778,18 @@ export function StudentModal({
   const [password, setPassword] = useState("");
   const [withOrder, setWithOrder] = useState(true);
   const [orderCategory, setOrderCategory] = useState<"PE" | "General" | "Nursing">("PE");
-  const [orderItem, setOrderItem] = useState<"Pants" | "Shirt">("Shirt");
-  const [orderSize, setOrderSize] = useState("M");
+  const [orderPants, setOrderPants] = useState(true);
+  const [orderPantsSize, setOrderPantsSize] = useState("M");
+  const [orderPantsQty, setOrderPantsQty] = useState(1);
+  const [orderShirt, setOrderShirt] = useState(true);
+  const [orderShirtSize, setOrderShirtSize] = useState("M");
+  const [orderShirtQty, setOrderShirtQty] = useState(1);
   const [orderTailoring, setOrderTailoring] = useState("queued");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const takingOrder = !student && allowUniformOrder && withOrder;
   const isPEOrder = orderCategory === "PE";
-  const orderSizes = isPEOrder ? PE_ITEM_SIZES[orderItem] : [];
-
-  function pickOrderItem(next: "Pants" | "Shirt") {
-    setOrderItem(next);
-    if (!PE_ITEM_SIZES[next].includes(orderSize)) {
-      setOrderSize(PE_ITEM_SIZES[next].includes("M") ? "M" : PE_ITEM_SIZES[next][0]);
-    }
-  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -794,32 +814,50 @@ export function StudentModal({
         : await api<{ student: Student }>("/students", { method: "POST", body: JSON.stringify(body) });
 
       if (takingOrder) {
-        try {
-          await api("/uniforms", {
-            method: "POST",
-            body: JSON.stringify({
-              student_no: payload.student.student_no,
-              category: orderCategory,
-              item: isPEOrder ? orderItem : null,
-              size: isPEOrder ? orderSize : null,
-              tailoring_status: isPEOrder ? null : orderTailoring,
-              status: "ordered",
-            }),
-          });
-          notify(
-            isPEOrder
-              ? `Student added · P.E. ${orderItem} size ${orderSize} ordered.`
-              : `Student added · ${orderCategory} uniform order recorded.`
-          );
-        } catch (err) {
-          // The student is already on the roster; the order can still be filed
-          // from Uniform orders, so the dialog closes with the reason shown.
-          notify(
-            `Student added, but the uniform order failed: ${
-              err instanceof ApiError ? err.message : "unknown error"
-            }`,
-            "error"
-          );
+        const items: { item: "Pants" | "Shirt"; size: string; quantity: number }[] = [];
+        if (isPEOrder) {
+          if (orderPants) items.push({ item: "Pants", size: orderPantsSize, quantity: orderPantsQty });
+          if (orderShirt) items.push({ item: "Shirt", size: orderShirtSize, quantity: orderShirtQty });
+        }
+        const toCreate = isPEOrder
+          ? items
+          : [{ item: null as any, size: null as any, quantity: 1 }];
+        if (isPEOrder && toCreate.length === 0) {
+          notify("Student added, but no P.E. item was selected.", "error");
+        } else {
+          const failures: string[] = [];
+          let created = 0;
+          for (const entry of toCreate) {
+            try {
+              await api("/uniforms", {
+                method: "POST",
+                body: JSON.stringify({
+                  student_no: payload.student.student_no,
+                  category: orderCategory,
+                  item: isPEOrder ? entry.item : null,
+                  size: isPEOrder ? entry.size : null,
+                  quantity: isPEOrder ? entry.quantity : 1,
+                  tailoring_status: isPEOrder ? null : orderTailoring,
+                  status: "ordered",
+                }),
+              });
+              created += 1;
+            } catch (err) {
+              failures.push(err instanceof ApiError ? err.message : "unknown error");
+            }
+          }
+          if (failures.length === 0) {
+            notify(
+              isPEOrder
+                ? `Student added · ${created} P.E. order${created === 1 ? "" : "s"} recorded.`
+                : `Student added · ${orderCategory} uniform order recorded.`
+            );
+          } else {
+            notify(
+              `Student added, but ${failures.length} order(s) failed: ${failures.join("; ")}`,
+              "error"
+            );
+          }
         }
       } else {
         notify(student ? "Student information updated." : `Student ${payload.student.student_no} added.`);
@@ -992,35 +1030,41 @@ export function StudentModal({
                 {isPEOrder ? (
                   <>
                     <div className="field">
-                      <span className="field-label">P.E. item</span>
-                      <div className="segmented-control" role="group" aria-label="P.E. item">
-                        {(["Shirt", "Pants"] as const).map((value) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className={orderItem === value ? "is-active" : ""}
-                            onClick={() => pickOrderItem(value)}
-                          >
-                            {value === "Shirt" ? "P.E. Shirt" : "P.E. Pants"}
-                          </button>
-                        ))}
-                      </div>
+                      <label className="checkbox">
+                        <input type="checkbox" checked={orderPants} onChange={(e) => setOrderPants(e.target.checked)} />
+                        <span>P.E. Pants</span>
+                      </label>
+                      {orderPants ? (
+                        <div className="order-line">
+                          <span className="field-label">Size</span>
+                          <div className="chip-row">
+                            {PE_ITEM_SIZES.Pants.map((v) => (
+                              <button key={v} type="button" className={`chip ${orderPantsSize === v ? "is-active" : ""}`} onClick={() => setOrderPantsSize(v)}>{v}</button>
+                            ))}
+                          </div>
+                          <span className="field-label">Qty</span>
+                          <input type="number" min={1} value={orderPantsQty} onChange={(e) => setOrderPantsQty(Math.max(1, Number(e.target.value) || 1))} />
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="field">
-                      <span className="field-label">Size ({sizeRangeLabel(orderItem)})</span>
-                      <div className="chip-row" role="group" aria-label="Size">
-                        {orderSizes.map((value) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className={`chip ${orderSize === value ? "is-active" : ""}`}
-                            onClick={() => setOrderSize(value)}
-                          >
-                            {value}
-                          </button>
-                        ))}
-                      </div>
+                      <label className="checkbox">
+                        <input type="checkbox" checked={orderShirt} onChange={(e) => setOrderShirt(e.target.checked)} />
+                        <span>P.E. Shirt</span>
+                      </label>
+                      {orderShirt ? (
+                        <div className="order-line">
+                          <span className="field-label">Size</span>
+                          <div className="chip-row">
+                            {PE_ITEM_SIZES.Shirt.map((v) => (
+                              <button key={v} type="button" className={`chip ${orderShirtSize === v ? "is-active" : ""}`} onClick={() => setOrderShirtSize(v)}>{v}</button>
+                            ))}
+                          </div>
+                          <span className="field-label">Qty</span>
+                          <input type="number" min={1} value={orderShirtQty} onChange={(e) => setOrderShirtQty(Math.max(1, Number(e.target.value) || 1))} />
+                        </div>
+                      ) : null}
                     </div>
                   </>
                 ) : (

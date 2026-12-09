@@ -58,6 +58,7 @@ export interface UniformOrder {
   category: Category;
   item: PeItem | null;
   size: string | null;
+  quantity: number;
   status: UniformStatus;
   tailoring_status: TailoringStatus | null;
   date_ordered: string;

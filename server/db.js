@@ -24,7 +24,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_
 
 db.exec(`CREATE TABLE IF NOT EXISTS documents (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, doc_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'processing', 'ready', 'claimed', 'cancelled')), date_requested TEXT, date_ready TEXT, estimated_completion_date TEXT, estimated_completion_note TEXT, remarks TEXT, encoded_by TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
-db.exec(`CREATE TABLE IF NOT EXISTS uniform_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, category TEXT NOT NULL CHECK (category IN ('PE', 'General', 'Nursing')), item TEXT, size TEXT, status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered', 'ready', 'claimed', 'cancelled')), tailoring_status TEXT CHECK (tailoring_status IN ('queued', 'sewing', 'finished')), date_ordered TEXT NOT NULL, time_ordered TEXT, remarks TEXT, inventory_deducted INTEGER NOT NULL DEFAULT 0, encoded_by TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+db.exec(`CREATE TABLE IF NOT EXISTS uniform_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL REFERENCES students(student_no) ON DELETE CASCADE, category TEXT NOT NULL CHECK (category IN ('PE', 'General', 'Nursing')), item TEXT, size TEXT, quantity INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered', 'ready', 'claimed', 'cancelled')), tailoring_status TEXT CHECK (tailoring_status IN ('queued', 'sewing', 'finished')), date_ordered TEXT NOT NULL, time_ordered TEXT, remarks TEXT, inventory_deducted INTEGER NOT NULL DEFAULT 0, encoded_by TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
 
 db.exec(`CREATE TABLE IF NOT EXISTS pe_inventory (item TEXT NOT NULL CHECK (item IN ('Pants', 'Shirt')), size TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0), PRIMARY KEY (item, size))`);
 
@@ -190,6 +190,9 @@ if (!uniformColumns.includes("qr_token")) {
 }
 if (!uniformColumns.includes("pickup_appointment_id")) {
   db.exec("ALTER TABLE uniform_orders ADD COLUMN pickup_appointment_id INTEGER;");
+}
+if (!uniformColumns.includes("quantity")) {
+  db.exec("ALTER TABLE uniform_orders ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1;");
 }
 
 // Seed initial document requirements if table is empty

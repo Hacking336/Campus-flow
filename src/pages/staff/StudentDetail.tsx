@@ -285,6 +285,7 @@ export function StudentDetail() {
                 <tr>
                   <th>Uniform</th>
                   <th>Size</th>
+                  <th>Qty</th>
                   <th>Progress</th>
                   <th>Tailoring</th>
                   <th>Ordered</th>
@@ -302,8 +303,9 @@ export function StudentDetail() {
                         <small>{uniform.category} uniform</small>
                       </div>
                     </td>
-                    <td>{uniform.size || <span className="muted">—</span>}</td>
-                    <td>
+                                          <td>{uniform.size || <span className="muted">—</span>}</td>
+                      <td>{uniform.quantity ?? 1}</td>
+                      <td>
                       <StatusTrack kind="uniform" status={uniform.status} compact />
                     </td>
                     <td>
