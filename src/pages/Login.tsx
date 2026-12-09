@@ -99,7 +99,7 @@ export function Login() {
   return (
     <div className="login-page">
       <div className="login-shell">
-        <aside className="login-left" style={{ backgroundImage: `linear-gradient(rgba(8,7,13,0.78), rgba(8,7,13,0.92)), url(${campusBg})`, backgroundSize: "cover", backgroundPosition: "80% center" }}>
+        <aside className="login-left" style={{ backgroundImage: `linear-gradient(rgba(8,7,13,0.78), rgba(8,7,13,0.92)), url(${campusBg})`, backgroundSize: "cover", backgroundPosition: "20% center" }}>
           <div className="login-brand">
             <span className="brand-mark brand-mark-lg">
               <span className="brand-bar" />
