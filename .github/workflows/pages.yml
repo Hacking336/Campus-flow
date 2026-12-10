@@ -45,6 +45,9 @@ jobs:
       - name: Add SPA fallback for client-side routes
         run: cp dist/index.html dist/404.html
 
+      - name: Wait for artifact metadata
+        run: sleep 30
+
       - name: Configure Pages
         uses: actions/configure-pages@v6
 
