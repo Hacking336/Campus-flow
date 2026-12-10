@@ -116,6 +116,21 @@ function notifyStudent(studentNo, { title, message, type = "info", entity = null
   });
 }
 
+// Notify every staff user with the given role (registrar, custodian or admin).
+function notifyRole(role, { title, message, type = "info", entity = null, entityId = null }) {
+  const users = db.prepare("SELECT id FROM users WHERE role = ?").all(role);
+  for (const user of users) {
+    createNotification({
+      userId: user.id,
+      title,
+      message,
+      type,
+      entity,
+      entityId: entityId === null ? null : String(entityId),
+    });
+  }
+}
+
 /* P.E. Pants and P.E. Shirt are counted separately, each with its own sizes. */
 const PE_ITEM_SIZES = {
   Pants: ["S", "M", "L", "XL", "2XL", "3XL"],
@@ -1595,6 +1610,20 @@ router.post("/students/:studentNo/document-request", requireAuth, (req, res) => 
   notifyStudent(studentNo, {
     title: "Document request received",
     message: `Your ${docType} request was submitted and is waiting for the Registrar's Office.`,
+    entity: "document",
+    entityId: id,
+  });
+  notifyRole("registrar", {
+    title: "New document request",
+    message: `${student.full_name || studentNo} requested ${docType}.`,
+    type: "info",
+    entity: "document",
+    entityId: id,
+  });
+  notifyRole("admin", {
+    title: "New document request",
+    message: `${student.full_name || studentNo} requested ${docType}.`,
+    type: "info",
     entity: "document",
     entityId: id,
   });

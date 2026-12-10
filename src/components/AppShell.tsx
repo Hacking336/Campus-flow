@@ -30,6 +30,7 @@ const staffNav: NavItem[] = [
   { to: "/staff/documents", label: "Document records", icon: "file", roles: ["registrar", "admin"] },
   { to: "/staff/uniforms", label: "Uniform orders", icon: "shirt", roles: ["custodian", "admin"] },
   { to: "/staff/inventory", label: "PE inventory", icon: "box", roles: ["custodian", "admin"] },
+  { to: "/notifications", label: "Notifications", icon: "info" },
 ];
 
 const staffUtilityNav: NavItem[] = [
@@ -66,20 +67,20 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { preference, setPreference, resolved } = useTheme();
   const location = useLocation();
-  const { data: notifData, reload: reloadNotif } = useApi<{ notifications: Notification[]; unread_count: number }>(user && user.role === "student" ? "/notifications" : null);
+  const { data: notifData, reload: reloadNotif } = useApi<{ notifications: Notification[]; unread_count: number }>(user ? "/notifications" : null);
   const unreadCount = notifData?.unread_count ?? 0;
   const navigate = useNavigate();
 
   // Poll notifications for student role to keep badge updated
   useEffect(() => {
-    if (user?.role !== "student") return;
+    if (!user) return;
     const poll = setInterval(() => {
       reloadNotif();
     }, 30000);
     return () => {
       clearInterval(poll);
     };
-  }, [user?.role, reloadNotif]);
+  }, [user, reloadNotif]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -245,7 +246,7 @@ export function AppShell() {
           ) : null}
 
           <div className="topbar-actions">
-            {user?.role === "student" ? (
+            {user ? (
               <Link to="/notifications" className="icon-btn" aria-label="Notifications" title="Notifications">
                 <Icon name="info" size={18} />
                 {unreadCount > 0 ? (
