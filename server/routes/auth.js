@@ -69,23 +69,67 @@ router.post("/register", (req, res) => {
 
   const studentNo = text(req.body?.student_no, 40);
   const password = String(req.body?.password ?? "");
+  const typedName = text(req.body?.full_name, 80);
   assert(studentNo, 400, "Enter your student number.");
   assert(password.length >= 6, 400, "Password must be at least 6 characters.");
+  assert(typedName, 400, "Enter your full name.");
 
   const student = db.prepare("SELECT * FROM students WHERE student_no = ? COLLATE NOCASE").get(studentNo);
   assert(student, 404, "That student number is not on the enrolled students list. Please visit the Registrar's Office.");
+
+  // The typed name only confirms the number: every word must appear in the
+  // name the registrar filed, so a wrong number cannot claim another record.
+  const words = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+  const rosterWords = words(student.full_name);
+  const typedWords = words(typedName);
+  assert(
+    rosterWords.length === 0 || typedWords.every((word) => rosterWords.includes(word)),
+    400,
+    "That name does not match the student number on the Registrar's list."
+  );
+
+  const program = text(req.body?.program, 80);
+  const yearLevel = text(req.body?.year_level, 20);
+  const section = text(req.body?.section, 20);
+  const email = text(req.body?.email, 120);
+  if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
   const existing = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(student.student_no);
   assert(!existing, 409, "An account already exists for this student number. Please sign in or ask the admin to reset your password.");
   const existingName = db.prepare("SELECT id FROM users WHERE full_name = ? COLLATE NOCASE").get(student.full_name);
   assert(!existingName, 409, "An account with that name already exists. Please sign in or ask the admin to reset your password.");
 
   const now = new Date().toISOString();
+  // The registrar's record stays the source of truth: the form only fills
+  // fields the roster left empty.
+  db.prepare(
+    `UPDATE students
+        SET program = CASE WHEN COALESCE(program, '') = '' THEN ? ELSE program END,
+            year_level = CASE WHEN COALESCE(year_level, '') = '' THEN ? ELSE year_level END,
+            section = CASE WHEN COALESCE(section, '') = '' THEN ? ELSE section END,
+            email = CASE WHEN COALESCE(email, '') = '' THEN ? ELSE email END,
+            updated_at = ?
+      WHERE student_no = ?`
+  ).run(program, yearLevel, section, email, now, student.student_no);
+
   const info = db
     .prepare(
       `INSERT INTO users (username, role, full_name, email, password_hash, avatar, student_no, created_at, updated_at)
        VALUES (?, 'student', ?, ?, ?, NULL, ?, ?, ?)`
     )
-    .run(student.student_no, student.full_name, student.email, hashPassword(password), student.student_no, now, now);
+    .run(
+      student.student_no,
+      student.full_name,
+      student.email || email,
+      hashPassword(password),
+      student.student_no,
+      now,
+      now
+    );
 
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
   logActivity({

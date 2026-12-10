@@ -35,6 +35,11 @@ export function Login() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [studentNo, setStudentNo] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [program, setProgram] = useState("");
+  const [yearLevel, setYearLevel] = useState("");
+  const [section, setSection] = useState("");
+  const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -75,7 +80,15 @@ export function Login() {
     }
     setSubmitting(true);
     try {
-      const created = await register(studentNo.trim(), newPassword);
+      const created = await register({
+        student_no: studentNo.trim(),
+        password: newPassword,
+        full_name: fullName.trim(),
+        program: program.trim() || undefined,
+        year_level: yearLevel.trim() || undefined,
+        section: section.trim() || undefined,
+        email: email.trim() || undefined,
+      });
       goHome(created.role);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to create your account. Please try again.");
@@ -90,6 +103,11 @@ export function Login() {
     setIdentifier("");
     setPassword("");
     setStudentNo("");
+    setFullName("");
+    setProgram("");
+    setYearLevel("");
+    setSection("");
+    setEmail("");
     setNewPassword("");
     setConfirmPassword("");
   }
@@ -264,6 +282,65 @@ export function Login() {
                   </div>
                   <span className="field-hint">It must match the enrolled students list of the Registrar.</span>
                 </label>
+
+                <label className="field">
+                  <span className="field-label">Full name</span>
+                  <div className="input-with-icon">
+                    <Icon name="user" size={17} />
+                    <input
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      placeholder="First name, middle name, last name"
+                      autoComplete="name"
+                      required
+                    />
+                  </div>
+                  <span className="field-hint">It must match the name on your enrollment record.</span>
+                </label>
+
+                <div className="form-row">
+                  <label className="field">
+                    <span className="field-label">Program</span>
+                    <input
+                      value={program}
+                      onChange={(event) => setProgram(event.target.value)}
+                      placeholder="e.g. BSIT"
+                      maxLength={80}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Year level</span>
+                    <input
+                      value={yearLevel}
+                      onChange={(event) => setYearLevel(event.target.value)}
+                      placeholder="e.g. 1st Year"
+                      maxLength={20}
+                    />
+                  </label>
+                </div>
+
+                <div className="form-row">
+                  <label className="field">
+                    <span className="field-label">Section</span>
+                    <input
+                      value={section}
+                      onChange={(event) => setSection(event.target.value)}
+                      placeholder="e.g. A"
+                      maxLength={20}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Email (optional)</span>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="name@school.edu"
+                      autoComplete="email"
+                      maxLength={120}
+                    />
+                  </label>
+                </div>
 
                 <label className="field">
                   <span className="field-label">Create a password</span>

@@ -3,6 +3,16 @@ import type { ReactNode } from "react";
 import { api, getToken, onUnauthorized, setToken } from "../lib/api";
 import type { Student, User } from "../lib/types";
 
+export interface RegisterDetails {
+  student_no: string;
+  password: string;
+  full_name: string;
+  program?: string;
+  year_level?: string;
+  section?: string;
+  email?: string;
+}
+
 interface AuthPayload {
   token: string;
   user: User;
@@ -14,7 +24,7 @@ interface AuthContextValue {
   student: Student | null;
   loading: boolean;
   login: (identifier: string, password: string) => Promise<User>;
-  register: (studentNo: string, password: string) => Promise<User>;
+  register: (details: RegisterDetails) => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   applyProfile: (payload: { user: User; student: Student | null }) => void;
@@ -73,10 +83,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return payload.user;
   }, []);
 
-  const register = useCallback(async (studentNo: string, password: string) => {
+  const register = useCallback(async (details: RegisterDetails) => {
     const payload = await api<AuthPayload>("/auth/register", {
       method: "POST",
-      body: JSON.stringify({ student_no: studentNo, password }),
+      body: JSON.stringify(details),
     });
     setToken(payload.token);
     setUser(payload.user);
