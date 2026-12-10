@@ -143,6 +143,69 @@ router.post("/register", (req, res) => {
   res.status(201).json(loginPayload(user, token));
 });
 
+/* A student who forgot the password proves the student number and the name on
+   the registrar's list, then sets a new one. Staff passwords stay with the
+   admin, and every reset ends the sessions that used the old password. */
+router.post("/reset-password", (req, res) => {
+  const studentNo = text(req.body?.student_no, 40);
+  const typedName = text(req.body?.full_name, 80);
+  const password = String(req.body?.password ?? "");
+  assert(studentNo, 400, "Enter your student number.");
+  assert(typedName, 400, "Enter your full name.");
+  assert(password.length >= 6, 400, "Password must be at least 6 characters.");
+
+  const key = `reset|${studentNo.toLowerCase()}|${req.ip}`;
+  const record = attempts.get(key);
+  if (record && record.count >= 8 && Date.now() - record.first < 10 * 60 * 1000) {
+    throw new ApiError(429, "Too many reset attempts. Please wait a few minutes and try again.");
+  }
+  const notFound = () => {
+    const next =
+      record && Date.now() - record.first < 10 * 60 * 1000
+        ? { ...record, count: record.count + 1 }
+        : { count: 1, first: Date.now() };
+    attempts.set(key, next);
+    throw new ApiError(404, "That student number and name do not match our records.");
+  };
+
+  const student = db.prepare("SELECT * FROM students WHERE student_no = ? COLLATE NOCASE").get(studentNo);
+  if (!student) notFound();
+
+  const words = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+  const rosterWords = words(student.full_name);
+  const typedWords = words(typedName);
+  if (!(rosterWords.length === 0 || typedWords.every((word) => rosterWords.includes(word)))) notFound();
+
+  const user = db
+    .prepare("SELECT id FROM users WHERE student_no = ? AND role = 'student'")
+    .get(student.student_no);
+  if (!user) {
+    throw new ApiError(404, "No student account is set up for this number yet. Create an account first.");
+  }
+
+  const now = new Date().toISOString();
+  db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
+    hashPassword(password),
+    now,
+    user.id
+  );
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+  attempts.delete(key);
+  logActivity({
+    actor: student.full_name,
+    action: "reset password",
+    entity: "user",
+    entityId: user.id,
+    detail: "Password reset from the sign-in page",
+  });
+  res.json({ ok: true, username: student.student_no });
+});
+
 router.use(requireAuth);
 
 router.get("/me", (req, res) => {

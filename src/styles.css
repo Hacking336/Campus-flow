@@ -1512,6 +1512,11 @@ textarea {
   border-color: color-mix(in srgb, var(--danger) 25%, transparent);
   color: var(--danger);
 }
+.alert-success {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 25%, transparent);
+  color: var(--success);
+}
 .alert-warning {
   background: var(--warning-soft);
   border-color: color-mix(in srgb, var(--warning) 25%, transparent);
@@ -2989,6 +2994,11 @@ textarea {
   background: rgba(251, 113, 133, 0.12);
   border-color: rgba(251, 113, 133, 0.3);
   color: #fb7185;
+}
+.login-right .alert-success {
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #34d399;
 }
 
 /* divider */

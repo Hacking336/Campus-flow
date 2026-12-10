@@ -13,6 +13,12 @@ export interface RegisterDetails {
   email?: string;
 }
 
+export interface ResetDetails {
+  student_no: string;
+  full_name: string;
+  password: string;
+}
+
 interface AuthPayload {
   token: string;
   user: User;
@@ -25,6 +31,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (identifier: string, password: string) => Promise<User>;
   register: (details: RegisterDetails) => Promise<User>;
+  resetPassword: (details: ResetDetails) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   applyProfile: (payload: { user: User; student: Student | null }) => void;
@@ -94,6 +101,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return payload.user;
   }, []);
 
+  const resetPassword = useCallback(async (details: ResetDetails) => {
+    await api("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(details),
+    });
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -111,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login,
       register,
+      resetPassword,
       logout,
       refresh,
       applyProfile: ({ user: nextUser, student: nextStudent }) => {
@@ -119,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       applyToken: (nextToken: string) => setToken(nextToken),
     }),
-    [user, student, loading, login, register, logout, refresh]
+    [user, student, loading, login, register, resetPassword, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
