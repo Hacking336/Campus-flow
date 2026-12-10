@@ -13,13 +13,6 @@ interface PublicConfig {
   semester?: string;
 }
 
-const DEMO_ACCOUNTS: { label: string; identifier: string; password: string; role: Role }[] = [
-  { label: "Student", identifier: "2024-00101", password: "Campus123", role: "student" },
-  { label: "Registrar", identifier: "registrar", password: "registrar123", role: "registrar" },
-  { label: "Property Office", identifier: "custodian", password: "custodian123", role: "custodian" },
-  { label: "Admin", identifier: "admin", password: "admin123", role: "admin" },
-];
-
 const FEATURES: { icon: string; title: string; description: string }[] = [
   { icon: "file", title: "Request & Track", description: "Submit requests and track their real-time status." },
   { icon: "bell", title: "Stay Notified", description: "Get updates on your requests and pick-ups." },
@@ -536,41 +529,6 @@ export function Login() {
               </form>
             )}
 
-                        {mode === "login" ? (
-            <>
-              <div className="login-divider">
-                <span>OR</span>
-              </div>
-              <div className="demo-box">
-                <span className="demo-caption">
-                  <Icon name="info" size={12} />
-                  DEMO ACCOUNTS • CLICK TO FILL
-                </span>
-                <div className="demo-grid">
-                  {DEMO_ACCOUNTS.map((account) => (
-                    <button
-                      key={account.identifier}
-                      type="button"
-                      className="demo-account"
-                      onClick={() => {
-                        setIdentifier(account.identifier);
-                        setPassword(account.password);
-                        setError(null);
-                      }}
-                    >
-                      <span className="demo-account-icon">
-                        <Icon name="user" size={13} />
-                      </span>
-                      <span className="demo-account-copy">
-                        <span>{account.label}</span>
-                        <small>{account.identifier}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-            ) : null}
           </div>
 
         </main>
