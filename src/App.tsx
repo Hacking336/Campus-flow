@@ -5,6 +5,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
 import { AppShell } from "./components/AppShell";
 import { Login } from "./pages/Login";
+import { Landing } from "./pages/Landing";
 import { StudentHome } from "./pages/StudentHome";
 import { StudentRecords } from "./pages/StudentRecords";
 import { DocumentRequestPage } from "./pages/DocumentRequest";
@@ -42,6 +43,15 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// The landing page greets visitors at "/". Signed-in people go straight to
+// their dashboard, so the marketing page is never shown behind a session.
+function LandingGate() {
+  const { user, loading } = useAuth();
+  if (loading) return <Splash />;
+  if (user) return <Navigate to={user.role === "student" ? "/home" : "/staff"} replace />;
+  return <Landing />;
+}
+
 function RequireStudent({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   if (user && user.role !== "student") return <Navigate to="/staff" replace />;
@@ -51,7 +61,7 @@ function RequireStudent({ children }: { children: ReactNode }) {
 function RequireStaff({ children, roles }: { children: ReactNode; roles?: string[] }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role === "student") return <Navigate to="/" replace />;
+  if (user.role === "student") return <Navigate to="/home" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/staff" replace />;
   return <>{children}</>;
 }
@@ -65,7 +75,7 @@ function NotFound() {
       </span>
       <h2>Page not found</h2>
       <p>The page you are looking for does not exist or was moved.</p>
-      <a className="btn btn-primary" href={user?.role === "student" || !user ? "/" : "/staff"}>
+      <a className="btn btn-primary" href={user?.role === "student" || !user ? "/home" : "/staff"}>
         Go back home
       </a>
     </div>
@@ -82,6 +92,7 @@ export default function App() {
         <ToastProvider>
           <AuthProvider>
             <Routes>
+              <Route path="/" element={<LandingGate />} />
               <Route path="/login" element={<Login />} />
               <Route
                 element={
@@ -91,7 +102,7 @@ export default function App() {
                 }
               >
                 <Route
-                  index
+                  path="home"
                   element={
                     <RequireStudent>
                       <StudentHome />

@@ -109,6 +109,7 @@ const paths: Record<string, JSX.Element> = {
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  play: <path d="M7 4.8 19 12 7 19.2V4.8Z" />,
   upload: (
     <>
       <path d="M12 16V4m-5 5 5-5 5 5" />

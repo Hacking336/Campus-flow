@@ -43,10 +43,10 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   if (!loading && user) {
-    return <Navigate to={user.role === "student" ? "/" : "/staff"} replace />;
+    return <Navigate to={user.role === "student" ? "/home" : "/staff"} replace />;
   }
 
-  const goHome = (role: Role) => navigate(role === "student" ? "/" : "/staff", { replace: true });
+  const goHome = (role: Role) => navigate(role === "student" ? "/home" : "/staff", { replace: true });
 
   async function handleLogin(event: React.FormEvent) {
     event.preventDefault();

@@ -17,7 +17,7 @@ interface NavItem {
 }
 
 const studentNav: NavItem[] = [
-  { to: "/", label: "Home", icon: "home", end: true },
+  { to: "/home", label: "Home", icon: "home", end: true },
   { to: "/records", label: "My records", icon: "file" },
   { to: "/notifications", label: "Notifications", icon: "info" },
 ];
@@ -40,7 +40,7 @@ const staffUtilityNav: NavItem[] = [
 ];
 
 const TITLES: Record<string, { title: string; subtitle?: string }> = {
-  "/": { title: "Home", subtitle: "Everything ready for pick-up, in one place" },
+  "/home": { title: "Home", subtitle: "Everything ready for pick-up, in one place" },
   "/records": { title: "My records", subtitle: "Your document requests and uniform orders" },
   "/notifications": { title: "Notifications", subtitle: "Updates about your requests" },
   "/profile": { title: "Profile", subtitle: "Manage your details, photo and password" },
