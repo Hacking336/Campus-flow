@@ -150,6 +150,15 @@ export function Login() {
 
         <main className="login-right">
           <div className="login-card">
+            <button
+              type="button"
+              className="login-back"
+              onClick={() => (mode === "login" ? navigate("/") : switchMode("login"))}
+            >
+              <Icon name="arrowLeft" size={16} />
+              <span>{mode === "login" ? "Back to home" : "Back to sign in"}</span>
+            </button>
+
             <div className="login-heading">
               <h2>{mode === "login" ? "Sign in to your account" : "Create your student account"}</h2>
               <p>
