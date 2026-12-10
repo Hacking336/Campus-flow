@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useApi } from "../lib/useApi";
 import { api } from "../lib/api";
 import type { Notification } from "../lib/types";
@@ -6,66 +6,6 @@ import { formatDateTime } from "../lib/format";
 import { EmptyState, PageError, Spinner } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { useToast } from "../context/ToastContext";
-
-type PollingInterval = ReturnType<typeof setInterval>;
-
-function useNotificationPolling(onUpdate: (newUnreadCount: number) => void) {
-  const pollingInterval = useRef<PollingInterval | null>(null);
-  const [isFocused, setIsFocused] = useState(true);
-
-  // Start polling when component mounts and window is focused
-  useEffect(() => {
-    setIsFocused(document.hasFocus());
-
-    // Listen for focus/blur changes
-    const handleFocus = () => {
-      setIsFocused(true);
-      startPolling();
-    };
-    const handleBlur = () => {
-      setIsFocused(false);
-      stopPolling();
-    };
-
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("blur", handleBlur);
-
-    // Initial start after focus state is set
-    startPolling();
-
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("blur", handleBlur);
-      stopPolling();
-    };
-  }, [onUpdate]);
-
-  function startPolling() {
-    if (pollingInterval.current) clearInterval(pollingInterval.current);
-    if (!isFocused) return;
-    pollingInterval.current = setInterval(async () => {
-      try {
-        const response = await fetch("/api/notifications", {
-          credentials: "include",
-        });
-        if (!response.ok) throw new Error("Failed to fetch notifications");
-        const responseData = await response.json();
-        onUpdate(responseData.unread_count ?? 0);
-      } catch (err) {
-        // Silently handle errors - don't crash
-      }
-    }, 30000); // 30-second polling interval
-  }
-
-  function stopPolling() {
-    if (pollingInterval.current) {
-      clearInterval(pollingInterval.current);
-      pollingInterval.current = null;
-    }
-  }
-
-  return { isFocused };
-}
 
 export function NotificationsPage() {
   const { data, error, loading, reload } = useApi<{ notifications: Notification[]; unread_count: number }>(
@@ -77,10 +17,11 @@ export function NotificationsPage() {
   const notifications = data?.notifications ?? [];
   const unreadCount = data?.unread_count ?? 0;
 
-  // Add polling state - poll for new notifications
-  useNotificationPolling(() => {
-    reload();
-  });
+  // Keep the list fresh while the page is open.
+  useEffect(() => {
+    const id = setInterval(() => reload(), 30000);
+    return () => clearInterval(id);
+  }, [reload]);
 
   const handleMarkRead = async (id: number) => {
     try {

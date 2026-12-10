@@ -125,14 +125,7 @@ export default function App() {
                     </RequireStudent>
                   }
                 />
-                <Route
-                  path="notifications"
-                  element={
-                    <RequireStudent>
-                      <NotificationsPage />
-                    </RequireStudent>
-                  }
-                />
+                <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="profile" element={<Profile />} />
 
                 <Route
