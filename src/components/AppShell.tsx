@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../lib/useApi";
+import { api } from "../lib/api";
 import type { Notification } from "../lib/types";
 import { useTheme } from "../context/ThemeContext";
 import { roleLabel } from "../lib/format";
@@ -19,7 +20,6 @@ interface NavItem {
 const studentNav: NavItem[] = [
   { to: "/home", label: "Home", icon: "home", end: true },
   { to: "/records", label: "My records", icon: "file" },
-  { to: "/notifications", label: "Notifications", icon: "info" },
 ];
 
 const studentUtilityNav: NavItem[] = [{ to: "/profile", label: "Profile", icon: "user" }];
@@ -30,7 +30,6 @@ const staffNav: NavItem[] = [
   { to: "/staff/documents", label: "Document records", icon: "file", roles: ["registrar", "admin"] },
   { to: "/staff/uniforms", label: "Uniform orders", icon: "shirt", roles: ["custodian", "admin"] },
   { to: "/staff/inventory", label: "PE inventory", icon: "box", roles: ["custodian", "admin"] },
-  { to: "/notifications", label: "Notifications", icon: "info" },
 ];
 
 const staffUtilityNav: NavItem[] = [
@@ -69,6 +68,25 @@ export function AppShell() {
   const location = useLocation();
   const { data: notifData, reload: reloadNotif } = useApi<{ notifications: Notification[]; unread_count: number }>(user ? "/notifications" : null);
   const unreadCount = notifData?.unread_count ?? 0;
+  const notifications = notifData?.notifications ?? [];
+
+  async function markNotificationRead(id: number) {
+    try {
+      await api(`/notifications/${id}/read`, { method: "PATCH" });
+      reloadNotif();
+    } catch {
+      // Keep the popover usable if one read request fails.
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    try {
+      await api("/notifications/read-all", { method: "PATCH" });
+      reloadNotif();
+    } catch {
+      // Keep the popover usable if the request fails.
+    }
+  }
   const navigate = useNavigate();
 
   // Poll notifications for student role to keep badge updated
@@ -83,7 +101,9 @@ export function AppShell() {
   }, [user, reloadNotif]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [notifOpen, setNotifOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
   const isStaff = user?.role !== "student";
   const items = (isStaff ? staffNav : studentNav).filter(
@@ -136,6 +156,17 @@ export function AppShell() {
     }
     return undefined;
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    function handleDown(event: MouseEvent) {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleDown);
+    return () => document.removeEventListener("mousedown", handleDown);
+  }, [notifOpen]);
 
   const sidebar = (
     <>
@@ -247,12 +278,70 @@ export function AppShell() {
 
           <div className="topbar-actions">
             {user ? (
-              <Link to="/notifications" className="icon-btn" aria-label="Notifications" title="Notifications">
-                <Icon name="info" size={18} />
-                {unreadCount > 0 ? (
-                  <span className="notification-badge">{unreadCount > 9 ? "9+" : unreadCount}</span>
+              <div className="notification-popover-wrap" ref={notifRef}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Notifications"
+                  title="Notifications"
+                  aria-expanded={notifOpen}
+                  onClick={() => {
+                    setNotifOpen((open) => !open);
+                    reloadNotif();
+                  }}
+                >
+                  <Icon name="bell" size={18} />
+                  {unreadCount > 0 ? (
+                    <span className="notification-badge">{unreadCount > 9 ? "9+" : unreadCount}</span>
+                  ) : null}
+                </button>
+                {notifOpen ? (
+                  <div className="notification-popover" role="dialog" aria-label="Notifications">
+                    <div className="notification-popover-arrow" />
+                    <div className="notification-popover-head">
+                      <strong>Notifications</strong>
+                      {unreadCount > 0 ? (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={markAllNotificationsRead}>
+                          Mark all read
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="notification-popover-body">
+                      {notifications.length === 0 ? (
+                        <p className="notification-popover-empty">No notifications yet.</p>
+                      ) : (
+                        <ul className="notification-popover-list">
+                          {notifications.slice(0, 8).map((notif) => (
+                            <li
+                              key={notif.id}
+                              className={`notification-popover-item ${notif.read_at ? "is-read" : "is-unread"}`}
+                            >
+                              <span className={`notification-icon tone-${notif.type === "success" ? "emerald" : notif.type === "warning" || notif.type === "error" ? "amber" : "sky"}`}>
+                                <Icon name={notif.type === "success" ? "check" : notif.type === "warning" || notif.type === "error" ? "alert" : "info"} size={14} />
+                              </span>
+                              <div className="notification-popover-copy">
+                                <strong>{notif.title}</strong>
+                                <p>{notif.message}</p>
+                                <small>{new Date(notif.created_at).toLocaleString()}</small>
+                              </div>
+                              {!notif.read_at ? (
+                                <button type="button" className="notification-popover-read" onClick={() => markNotificationRead(notif.id)} aria-label="Mark as read">
+                                  <Icon name="check" size={13} />
+                                </button>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <div className="notification-popover-foot">
+                      <Link to="/notifications" className="notification-popover-link" onClick={() => setNotifOpen(false)}>
+                        View all notifications
+                      </Link>
+                    </div>
+                  </div>
                 ) : null}
-              </Link>
+              </div>
             ) : null}
             <button
               type="button"
