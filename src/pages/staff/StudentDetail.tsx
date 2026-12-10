@@ -20,7 +20,9 @@ import {
   DeleteStudentModal,
   DocumentModal,
   StudentModal,
+  UniformItemsModal,
   UniformModal,
+  UniformOrderModal,
 } from "../../components/RecordModals";
 
 const CANCELLABLE_DOC = ["requested", "processing", "ready"];
@@ -39,6 +41,8 @@ interface DetailResponse {
 type ModalState =
   | { type: "document"; record: DocumentRecord }
   | { type: "uniform"; record: UniformOrder }
+  | { type: "uniform-items" }
+  | { type: "new-uniform" }
   | { type: "edit-student" }
   | { type: "account" }
   | { type: "delete-student" }
@@ -274,10 +278,31 @@ export function StudentDetail() {
             <h2>Uniform orders</h2>
             <p>PE, general and nursing uniforms linked to {student.student_no}.</p>
           </div>
+          {canUniforms ? (
+            <div className="row-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setModal({ type: "uniform-items" })}>
+                <Icon name="shirt" size={16} /> Manage items
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setModal({ type: "new-uniform" })}>
+                <Icon name="plus" size={16} /> Add order
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {uniforms.length === 0 ? (
-          <EmptyState icon="shirt" title="No uniform orders" message="No uniform order is on file for this student." />
+          <EmptyState
+            icon="shirt"
+            title="No uniform orders"
+            message="No uniform order is on file for this student."
+            action={
+              canUniforms ? (
+                <button type="button" className="btn btn-primary" onClick={() => setModal({ type: "new-uniform" })}>
+                  <Icon name="plus" size={16} /> Add order
+                </button>
+              ) : null
+            }
+          />
         ) : (
           <div className="table-scroll">
             <table className="data-table">
@@ -398,6 +423,23 @@ export function StudentDetail() {
           studentNo={student.student_no}
           studentName={student.full_name}
           record={modal.record}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
+      ) : null}
+
+      {modal?.type === "uniform-items" ? (
+        <UniformItemsModal
+          studentNo={student.student_no}
+          studentName={student.full_name}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
+      ) : null}
+
+      {modal?.type === "new-uniform" ? (
+        <UniformOrderModal
+          student={{ student_no: student.student_no, full_name: student.full_name, avatar: account.avatar }}
           onClose={() => setModal(null)}
           onSaved={reload}
         />

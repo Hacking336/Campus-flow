@@ -6231,3 +6231,84 @@ body {
 :root[data-theme="dark"] .brand-bar {
   display: none !important;
 }
+
+/* ---------------------------------------------------------- */
+/* Staff order item manager                                    */
+/* ---------------------------------------------------------- */
+.qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.qty-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.qty-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+.qty-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.qty-value {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 600;
+}
+.order-item-list {
+  display: grid;
+  gap: 8px;
+}
+.order-item-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.order-item-line .btn {
+  justify-self: end;
+}
+@media (max-width: 560px) {
+  .order-item-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .order-item-line .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+.order-item-add {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.order-item-add-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.order-item-add-row .field {
+  margin: 0;
+  max-width: 140px;
+}

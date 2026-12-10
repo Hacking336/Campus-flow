@@ -4,7 +4,7 @@ import { useApi } from "../lib/useApi";
 import { useToast } from "../context/ToastContext";
 import { DOC_TYPES, nowInputTime, todayInput } from "../lib/format";
 import type { DocumentRecord, Student, StudentWithCounts, UniformOrder } from "../lib/types";
-import { Avatar, EmptyState, Field, Modal, Spinner } from "./ui";
+import { Avatar, EmptyState, Field, Modal, Spinner, StatusBadge } from "./ui";
 import { Icon } from "./Icon";
 
 const DOC_STATUSES = ["requested", "processing", "ready", "claimed", "cancelled"] as const;
@@ -460,18 +460,270 @@ export function UniformModal({ studentNo, studentName, record, onClose, onSaved 
   );
 }
 
+interface UniformItemsModalProps {
+  studentNo: string;
+  studentName?: string;
+  /** Show one uniform type only; leave out to manage every open item of the student. */
+  category?: UniformOrder["category"];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+/** The Property Office customizes a student order: each item has its own size and quantity. */
+export function UniformItemsModal({ studentNo, studentName, category, onClose, onSaved }: UniformItemsModalProps) {
+  const { notify } = useToast();
+  const { data, error, loading, reload } = useApi<{ uniforms: UniformOrder[] }>(
+    `/uniforms?student_no=${encodeURIComponent(studentNo)}&limit=200`
+  );
+  const fixedCategory = category ?? null;
+  const [newCategory, setNewCategory] = useState<UniformOrder["category"]>(fixedCategory ?? "PE");
+  const isPE = newCategory === "PE";
+  const [newItem, setNewItem] = useState<"Pants" | "Shirt">("Shirt");
+  const [newSize, setNewSize] = useState("M");
+  const [newQty, setNewQty] = useState(1);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const lines = (data?.uniforms ?? []).filter(
+    (line) => ["ordered", "ready"].includes(line.status) && (!fixedCategory || line.category === fixedCategory)
+  );
+  const total = lines.reduce((sum, line) => sum + (line.quantity ?? 1), 0);
+  const newSizes = PE_ITEM_SIZES[newItem];
+
+  function pickNewItem(next: "Pants" | "Shirt") {
+    setNewItem(next);
+    if (!PE_ITEM_SIZES[next].includes(newSize)) setNewSize(PE_ITEM_SIZES[next].includes("M") ? "M" : PE_ITEM_SIZES[next][0]);
+  }
+
+  async function setQuantity(line: UniformOrder, next: number) {
+    if (next < 1 || next === (line.quantity ?? 1)) return;
+    setActionError(null);
+    setBusy(`qty-${line.id}`);
+    try {
+      await api(`/uniforms/${line.id}`, { method: "PATCH", body: JSON.stringify({ quantity: next }) });
+      notify(`Quantity set to ${next}.`);
+      reload();
+      onSaved();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not change the quantity.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeLine(line: UniformOrder) {
+    setActionError(null);
+    setBusy(`remove-${line.id}`);
+    try {
+      await api(`/uniforms/${line.id}/cancel`, { method: "POST" });
+      notify("Item removed from the order.");
+      reload();
+      onSaved();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not remove this item.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function addLine(event: React.FormEvent) {
+    event.preventDefault();
+    setActionError(null);
+    setBusy("add");
+    try {
+      await api("/uniforms", {
+        method: "POST",
+        body: JSON.stringify({
+          student_no: studentNo,
+          category: newCategory,
+          item: isPE ? newItem : null,
+          size: isPE ? newSize : null,
+          quantity: isPE ? newQty : 1,
+          tailoring_status: isPE ? null : "queued",
+          status: "ordered",
+        }),
+      });
+      notify(
+        isPE
+          ? `${newItem} size ${newSize} added to the order.`
+          : `Another ${newCategory} item was added to the order.`
+      );
+      setNewQty(1);
+      reload();
+      onSaved();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not add this item.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Modal
+      wide
+      title="Manage order items"
+      subtitle={[
+        studentName,
+        studentNo,
+        fixedCategory ? (fixedCategory === "PE" ? "P.E. uniform" : `${fixedCategory} uniform`) : "All open items",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      <div className="form-stack">
+        {error ? (
+          <div className="alert alert-error" role="alert">
+            <Icon name="alert" size={17} />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        {loading && !data ? (
+          <Spinner label="Loading order items" />
+        ) : lines.length === 0 ? (
+          <EmptyState
+            icon="shirt"
+            title="No item in this order yet"
+            message="Add the first item below. Each item keeps its own size and quantity."
+          />
+        ) : (
+          <div className="order-item-list">
+            {lines.map((line) => (
+              <div className="order-item-line" key={line.id}>
+                <div className="cell-primary">
+                  <strong>
+                    {line.category === "PE" ? `P.E. ${line.item}` : `${line.category} uniform`}
+                  </strong>
+                  <small>{line.size ? `Size ${line.size}` : "Tailoring"}</small>
+                </div>
+                <div className="qty-stepper" role="group" aria-label={`Quantity of item ${line.item ?? line.category}`}>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => setQuantity(line, (line.quantity ?? 1) - 1)}
+                    disabled={busy !== null || (line.quantity ?? 1) <= 1}
+                    aria-label="Decrease quantity"
+                  >
+                    −
+                  </button>
+                  <span className="qty-value">{line.quantity ?? 1}</span>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => setQuantity(line, (line.quantity ?? 1) + 1)}
+                    disabled={busy !== null}
+                    aria-label="Increase quantity"
+                  >
+                    +
+                  </button>
+                </div>
+                <StatusBadge status={line.status} />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-danger-text"
+                  onClick={() => removeLine(line)}
+                  disabled={busy !== null}
+                >
+                  <Icon name="close" size={15} /> Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="modal-meta">
+          {total} item{total === 1 ? "" : "s"} in this order. Stock is deducted only when an item is claimed.
+        </p>
+
+        <form className="order-item-add" onSubmit={addLine}>
+          <span className="field-label">Add an item</span>
+          {fixedCategory ? null : (
+            <div className="segmented-control" role="group" aria-label="Uniform type">
+              {(["PE", "General", "Nursing"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={newCategory === value ? "is-active" : ""}
+                  onClick={() => setNewCategory(value)}
+                >
+                  {value === "PE" ? "P.E." : value}
+                </button>
+              ))}
+            </div>
+          )}
+          {isPE ? (
+            <div className="segmented-control" role="group" aria-label="P.E. item">
+              {(["Shirt", "Pants"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={newItem === value ? "is-active" : ""}
+                  onClick={() => pickNewItem(value)}
+                >
+                  {value === "Shirt" ? "P.E. Shirt" : "P.E. Pants"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {isPE ? (
+            <div className="chip-row" role="group" aria-label="Size">
+              {newSizes.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`chip ${newSize === value ? "is-active" : ""}`}
+                  onClick={() => setNewSize(value)}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="order-item-add-row">
+            {isPE ? (
+              <Field label="Quantity" htmlFor="order-item-quantity">
+                <input
+                  id="order-item-quantity"
+                  type="number"
+                  min={1}
+                  value={newQty}
+                  onChange={(event) => setNewQty(Math.max(1, Number(event.target.value) || 1))}
+                />
+              </Field>
+            ) : null}
+            <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+              <Icon name="plus" size={16} />
+              {busy === "add" ? "Adding…" : "Add item"}
+            </button>
+          </div>
+        </form>
+
+        <ErrorNote message={actionError} />
+      </div>
+    </Modal>
+  );
+}
+
 interface UniformOrderModalProps {
+  /** When set, the order goes to this student and the student picker is hidden. */
+  student?: { student_no: string; full_name: string; avatar?: string | null } | null;
   onClose: () => void;
   onSaved: () => void;
 }
 
 /** Takes an order at the Property Office counter for a student already on the list. */
-export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) {
+export function UniformOrderModal({ student: fixedStudent = null, onClose, onSaved }: UniformOrderModalProps) {
   const { notify } = useToast();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<StudentWithCounts[]>([]);
   const [searching, setSearching] = useState(false);
-  const [student, setStudent] = useState<StudentWithCounts | null>(null);
+  const [student, setStudent] = useState<StudentWithCounts | null>(fixedStudent as StudentWithCounts | null);
   const [category, setCategory] = useState<"PE" | "General" | "Nursing">("PE");
   const [item, setItem] = useState<"Pants" | "Shirt">("Shirt");
   const [size, setSize] = useState("M");
@@ -554,8 +806,12 @@ export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) 
 
   return (
     <Modal
-      title="New uniform order"
-      subtitle="Record the uniform a student is requesting at the Property Office."
+      title={fixedStudent ? "Add an order item" : "New uniform order"}
+      subtitle={
+        fixedStudent
+          ? "Add another item to this student's order at the Property Office."
+          : "Record the uniform a student is requesting at the Property Office."
+      }
       onClose={onClose}
       footer={
         <>
@@ -579,16 +835,18 @@ export function UniformOrderModal({ onClose, onSaved }: UniformOrderModalProps) 
                 <strong>{student.full_name}</strong>
                 <small>{student.student_no}</small>
               </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setStudent(null);
-                  setQuery("");
-                }}
-              >
-                Change
-              </button>
+              {fixedStudent ? null : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setStudent(null);
+                    setQuery("");
+                  }}
+                >
+                  Change
+                </button>
+              )}
             </div>
           ) : (
             <>

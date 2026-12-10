@@ -6,7 +6,7 @@ import type { UniformOrder } from "../../lib/types";
 import { dateLabel, formatDate, timeLabel, uniformLabel } from "../../lib/format";
 import { EmptyState, PageError, Spinner, StatusBadge, StatusTrack } from "../../components/ui";
 import { Icon } from "../../components/Icon";
-import { CancelRecordModal, UniformModal, UniformOrderModal } from "../../components/RecordModals";
+import { CancelRecordModal, UniformItemsModal, UniformModal, UniformOrderModal } from "../../components/RecordModals";
 
 const STATUS_FILTERS = ["all", "ordered", "ready", "claimed", "cancelled"] as const;
 const CANCELLABLE = ["ordered", "ready"];
@@ -21,6 +21,7 @@ export function StaffUniforms() {
   const [debounced, setDebounced] = useState("");
   const [editing, setEditing] = useState<UniformOrder | null>(null);
   const [cancelling, setCancelling] = useState<UniformOrder | null>(null);
+  const [managing, setManaging] = useState<UniformOrder | null>(null);
   const [showNew, setShowNew] = useState(false);
 
   useEffect(() => {
@@ -174,6 +175,15 @@ export function StaffUniforms() {
                             {CANCELLABLE.includes(uniform.status) ? (
                               <button
                                 type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => setManaging(uniform)}
+                              >
+                                <Icon name="shirt" size={15} /> Items
+                              </button>
+                            ) : null}
+                            {CANCELLABLE.includes(uniform.status) ? (
+                              <button
+                                type="button"
                                 className="btn btn-ghost btn-sm btn-danger-text"
                                 onClick={() => setCancelling(uniform)}
                               >
@@ -211,6 +221,16 @@ export function StaffUniforms() {
           studentName={editing.full_name}
           record={editing}
           onClose={() => setEditing(null)}
+          onSaved={reload}
+        />
+      ) : null}
+
+      {managing ? (
+        <UniformItemsModal
+          studentNo={managing.student_no}
+          studentName={managing.full_name}
+          category={managing.category}
+          onClose={() => setManaging(null)}
           onSaved={reload}
         />
       ) : null}
