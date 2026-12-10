@@ -529,6 +529,18 @@ export function Login() {
               </form>
             )}
 
+            {mode === "login" ? (
+              <div className="login-help-box">
+                <span className="login-help-icon">
+                  <Icon name="info" size={14} />
+                </span>
+                <div className="login-help-copy">
+                  <strong>Need an account?</strong>
+                  <span>Students verify their student number. Staff accounts are set up by the office.</span>
+                </div>
+              </div>
+            ) : null}
+
           </div>
 
         </main>
