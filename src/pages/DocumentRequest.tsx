@@ -25,6 +25,7 @@ export function DocumentRequestPage() {
   const [docType, setDocType] = useState<string>("");
   const [remarks, setRemarks] = useState<string>("");
   const [requirements, setRequirements] = useState<DocumentRequirement[]>([]);
+  const [submitting, setSubmitting] = useState(false);
   const { notify } = useToast();
 
   useEffect(() => {
@@ -44,7 +45,8 @@ export function DocumentRequestPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!docType) return;
+    if (!docType || submitting) return;
+    setSubmitting(true);
     try {
       const data = await api<{ document: DocumentRecord }>(`/students/${user.student_no}/document-request`, {
         method: "POST",
@@ -59,6 +61,8 @@ export function DocumentRequestPage() {
       reload();
     } catch (err: any) {
       notify(err.message || "Failed to submit request", "error");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -154,6 +158,7 @@ export function DocumentRequestPage() {
 
             <button
               type="submit"
+              disabled={submitting}
               style={{
                 width: "100%",
                 marginTop: "16px",
@@ -167,7 +172,7 @@ export function DocumentRequestPage() {
                 cursor: "pointer",
               }}
             >
-              Submit Request
+              {submitting ? "Submitting..." : "Submit Request"}
             </button>
           </form>
         )}
