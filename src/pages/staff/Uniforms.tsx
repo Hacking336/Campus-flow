@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../../lib/useApi";
+import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import type { UniformOrder } from "../../lib/types";
 import { dateLabel, formatDate, timeLabel, uniformLabel } from "../../lib/format";
 import { EmptyState, PageError, Spinner, StatusBadge, StatusTrack } from "../../components/ui";
@@ -14,12 +16,14 @@ const CATEGORY_FILTERS = ["all", "PE", "General", "Nursing"] as const;
 
 export function StaffUniforms() {
   const { user } = useAuth();
+  const { notify } = useToast();
   const [params, setParams] = useSearchParams();
   const focusId = Number(params.get("focus")) || null;
   const [status, setStatus] = useState<string>(params.get("status") ?? "all");
   const [category, setCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [limit, setLimit] = useState(200);
   const [editing, setEditing] = useState<UniformOrder | null>(null);
   const [cancelling, setCancelling] = useState<UniformOrder | null>(null);
   const [managing, setManaging] = useState<UniformOrder | null>(null);
@@ -30,25 +34,53 @@ export function StaffUniforms() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  useEffect(() => {
+    setLimit(200);
+  }, [debounced, status, category]);
+
   const search = new URLSearchParams();
   if (debounced) search.set("q", debounced);
   if (status !== "all") search.set("status", status);
   if (category !== "all") search.set("category", category);
+  search.set("limit", String(limit));
   const path = `/uniforms?${search.toString()}`;
-  const { data, error, loading, reload } = useApi<{ uniforms: UniformOrder[] }>(path);
+  const { data, error, loading, reload } = useApi<{ uniforms: UniformOrder[]; total?: number }>(path);
 
   // A staff notification links here with ?focus=<id>: open that order at once.
+  // The order may not be in the current page, so fall back to loading it by id.
   const focusedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!focusId || !data || focusedRef.current === focusId) return;
-    const target = data.uniforms.find((uniform) => uniform.id === focusId);
-    if (!target) return;
+    if (!focusId || focusedRef.current === focusId) return;
+    const target = data?.uniforms.find((uniform) => uniform.id === focusId);
+    if (target) {
+      focusedRef.current = focusId;
+      setEditing(target);
+      const next = new URLSearchParams(params);
+      next.delete("focus");
+      setParams(next, { replace: true });
+      return;
+    }
+    if (!data) return;
+    let cancelled = false;
     focusedRef.current = focusId;
-    setEditing(target);
-    const next = new URLSearchParams(params);
-    next.delete("focus");
-    setParams(next, { replace: true });
-  }, [focusId, data, params, setParams]);
+    api<{ uniform: UniformOrder }>(`/uniforms/${focusId}`)
+      .then((payload) => {
+        if (cancelled) return;
+        setEditing(payload.uniform);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        notify("That uniform order could not be found.", "error");
+      })
+      .finally(() => {
+        const next = new URLSearchParams(params);
+        next.delete("focus");
+        setParams(next, { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [focusId, data, params, setParams, notify]);
 
   const canManage = user?.role === "admin" || user?.role === "custodian";
   const uniforms = data?.uniforms ?? [];
@@ -217,7 +249,15 @@ export function StaffUniforms() {
             </div>
             <p className="table-foot">
               {uniforms.length} order{uniforms.length === 1 ? "" : "s"} shown
+              {data?.total && data.total > uniforms.length ? ` of ${data.total}` : ""}
             </p>
+            {data?.total && data.total > uniforms.length && limit < 1000 ? (
+              <div className="button-row" style={{ justifyContent: "center", marginTop: "0.75rem" }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setLimit((value) => (value >= 500 ? 1000 : 500))}>
+                  Show more records
+                </button>
+              </div>
+            ) : null}
           </>
         )}
       </section>

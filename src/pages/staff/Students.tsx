@@ -23,6 +23,7 @@ export function StaffStudents() {
   const [query, setQuery] = useState(urlQuery);
   const [debounced, setDebounced] = useState(urlQuery);
   const [showAdd, setShowAdd] = useState(false);
+  const [limit, setLimit] = useState(60);
   const [showImport, setShowImport] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<StudentWithCounts | null>(null);
 
@@ -38,7 +39,11 @@ export function StaffStudents() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const path = `/students?q=${encodeURIComponent(debounced)}`;
+  useEffect(() => {
+    setLimit(60);
+  }, [debounced]);
+
+  const path = `/students?q=${encodeURIComponent(debounced)}&limit=${limit}`;
   const { data, error, loading, reload } = useApi<StudentsResponse>(path);
   const isCustodian = user?.role === "custodian";
   const canManage = user?.role === "admin" || user?.role === "registrar";
@@ -263,6 +268,13 @@ export function StaffStudents() {
               {data && data.total > students.length ? ` of ${data.total}` : ""} · last updated{" "}
               {formatDate(students[0]?.updated_at)}
             </p>
+            {data && data.total > students.length && limit < 200 ? (
+              <div className="button-row" style={{ justifyContent: "center", marginTop: "0.75rem" }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setLimit(200)}>
+                  Show more students
+                </button>
+              </div>
+            ) : null}
           </>
         )}
       </section>

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../../lib/useApi";
+import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import type { DocumentRecord } from "../../lib/types";
 import { dateLabel, DOC_TYPES, formatDate, formatDateTime } from "../../lib/format";
 import { EmptyState, PageError, Spinner, StatusTrack } from "../../components/ui";
@@ -14,12 +16,14 @@ const CANCELLABLE = ["requested", "processing", "ready"];
 
 export function StaffDocuments() {
   const { user } = useAuth();
+  const { notify } = useToast();
   const [params, setParams] = useSearchParams();
   const focusId = Number(params.get("focus")) || null;
   const [status, setStatus] = useState<string>(params.get("status") ?? "all");
   const [type, setType] = useState("");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [limit, setLimit] = useState(200);
   const [editing, setEditing] = useState<DocumentRecord | null>(null);
   const [cancelling, setCancelling] = useState<DocumentRecord | null>(null);
   const [timelineDoc, setTimelineDoc] = useState<DocumentRecord | null>(null);
@@ -29,26 +33,55 @@ export function StaffDocuments() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  useEffect(() => {
+    setLimit(200);
+  }, [debounced, status, type]);
+
   const search = new URLSearchParams();
   if (debounced) search.set("q", debounced);
   if (status !== "all") search.set("status", status);
   if (type) search.set("type", type);
+  search.set("limit", String(limit));
   const path = `/documents?${search.toString()}`;
-  const { data, error, loading, reload } = useApi<{ documents: DocumentRecord[] }>(path);
+  const { data, error, loading, reload } = useApi<{ documents: DocumentRecord[]; total?: number }>(path);
 
   // A staff notification links here with ?focus=<id>: open that request at once
-  // instead of making staff search for the student.
+  // instead of making staff search for the student. The record may not be in the
+  // current page, so fall back to loading it by id.
   const focusedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!focusId || !data || focusedRef.current === focusId) return;
-    const target = data.documents.find((doc) => doc.id === focusId);
-    if (!target) return;
+    if (!focusId || focusedRef.current === focusId) return;
+    const target = data?.documents.find((doc) => doc.id === focusId);
+    if (target) {
+      focusedRef.current = focusId;
+      setEditing(target);
+      const next = new URLSearchParams(params);
+      next.delete("focus");
+      setParams(next, { replace: true });
+      return;
+    }
+    // Wait for the list to load before deciding the record is missing.
+    if (!data) return;
+    let cancelled = false;
     focusedRef.current = focusId;
-    setEditing(target);
-    const next = new URLSearchParams(params);
-    next.delete("focus");
-    setParams(next, { replace: true });
-  }, [focusId, data, params, setParams]);
+    api<{ document: DocumentRecord }>(`/documents/${focusId}`)
+      .then((payload) => {
+        if (cancelled) return;
+        setEditing(payload.document);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        notify("That document request could not be found.", "error");
+      })
+      .finally(() => {
+        const next = new URLSearchParams(params);
+        next.delete("focus");
+        setParams(next, { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [focusId, data, params, setParams, notify]);
 
   const canManage = user?.role === "admin" || user?.role === "registrar";
   const documents = data?.documents ?? [];
@@ -191,8 +224,16 @@ export function StaffDocuments() {
               </table>
             </div>
             <p className="table-foot">
-              {documents.length} record{documents.length === 1 ? "" : "s"} shown · statuses are updated by registrar staff
+              {documents.length} record{documents.length === 1 ? "" : "s"} shown
+              {data?.total && data.total > documents.length ? ` of ${data.total}` : ""} · statuses are updated by registrar staff
             </p>
+            {data?.total && data.total > documents.length && limit < 1000 ? (
+              <div className="button-row" style={{ justifyContent: "center", marginTop: "0.75rem" }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setLimit((value) => (value >= 500 ? 1000 : 500))}>
+                  Show more records
+                </button>
+              </div>
+            ) : null}
           </>
         )}
       </section>

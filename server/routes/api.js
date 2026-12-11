@@ -334,21 +334,25 @@ router.get("/me/overview", (req, res) => {
 router.get("/students", requireStaff, (req, res) => {
   const q = text(req.query.q, 80);
   const limit = Math.min(Number(req.query.limit) || 60, 200);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
   const params = [];
   let where = "";
   if (q) {
     where = "WHERE s.student_no LIKE ? OR s.full_name LIKE ? OR s.program LIKE ?";
     params.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
+  const totalRow = db
+    .prepare(`SELECT COUNT(*) AS n FROM students s ${where}`)
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT ${STUDENT_COLUMNS}
          FROM students s
          ${where}
         ORDER BY s.full_name
-        LIMIT ?`
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
+    .all(...params, limit, offset);
   const scope = deskScope(req.user.role);
   const scoped = rows.map((row) =>
     scope === "documents"
@@ -357,7 +361,7 @@ router.get("/students", requireStaff, (req, res) => {
         ? { ...row, ready_documents: 0, pending_documents: 0 }
         : row
   );
-  res.json({ students: scoped, total: scoped.length });
+  res.json({ students: scoped, total: totalRow?.n ?? scoped.length });
 });
 
 router.get("/students/:studentNo", (req, res) => {
@@ -696,7 +700,8 @@ router.get("/documents", requireRole("registrar", "admin"), (req, res) => {
   const status = text(req.query.status, 20);
   const studentNo = text(req.query.student_no, 40);
   const type = text(req.query.type, 60);
-  const limit = Math.min(Number(req.query.limit) || 200, 500);
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
 
   const where = [];
   const params = [];
@@ -717,17 +722,39 @@ router.get("/documents", requireRole("registrar", "admin"), (req, res) => {
     params.push(type);
   }
 
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const totalRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+         FROM documents d
+         JOIN students s ON s.student_no = d.student_no
+        ${whereSql}`
+    )
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT d.*, s.full_name, s.program
          FROM documents d
          JOIN students s ON s.student_no = d.student_no
-        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ${whereSql}
         ORDER BY COALESCE(d.date_requested, '') DESC, d.id DESC
-        LIMIT ?`
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
-  res.json({ documents: rows });
+    .all(...params, limit, offset);
+  res.json({ documents: rows, total: totalRow?.n ?? rows.length });
+});
+
+router.get("/documents/:id", requireRole("registrar", "admin"), (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT d.*, s.full_name, s.program
+         FROM documents d
+         JOIN students s ON s.student_no = d.student_no
+        WHERE d.id = ?`
+    )
+    .get(req.params.id);
+  assert(row, 404, "Document record not found.");
+  res.json({ document: row });
 });
 
 function readDocumentBody(body, current = {}) {
@@ -852,7 +879,8 @@ router.get("/uniforms", requireRole("custodian", "admin"), (req, res) => {
   const status = text(req.query.status, 20);
   const category = text(req.query.category, 20);
   const studentNo = text(req.query.student_no, 40);
-  const limit = Math.min(Number(req.query.limit) || 200, 500);
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
 
   const where = [];
   const params = [];
@@ -873,19 +901,41 @@ router.get("/uniforms", requireRole("custodian", "admin"), (req, res) => {
     params.push(studentNo);
   }
 
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const totalRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+         FROM uniform_orders u
+         JOIN students s ON s.student_no = u.student_no
+        ${whereSql}`
+    )
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT u.*, s.full_name, s.program
          FROM uniform_orders u
          JOIN students s ON s.student_no = u.student_no
-        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ${whereSql}
         ORDER BY
           CASE u.status WHEN 'ready' THEN 0 WHEN 'ordered' THEN 1 ELSE 2 END,
           u.date_ordered DESC, u.id DESC
-        LIMIT ?`
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
-  res.json({ uniforms: rows });
+    .all(...params, limit, offset);
+  res.json({ uniforms: rows, total: totalRow?.n ?? rows.length });
+});
+
+router.get("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT u.*, s.full_name, s.program
+         FROM uniform_orders u
+         JOIN students s ON s.student_no = u.student_no
+        WHERE u.id = ?`
+    )
+    .get(req.params.id);
+  assert(row, 404, "Uniform order not found.");
+  res.json({ uniform: row });
 });
 
 function readUniformBody(body, current = {}) {

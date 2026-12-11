@@ -105,9 +105,26 @@ before(async () => {
   }
 });
 
-after(() => {
-  if (child && child.exitCode === null) child.kill("SIGTERM");
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+after(async () => {
+  if (child && child.exitCode === null) {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 5000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt === 4) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+    }
+  }
 });
 
 /* ------------------------------------------------------------------ */
