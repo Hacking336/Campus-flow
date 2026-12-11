@@ -1,4 +1,4 @@
-import type { Role } from "./types";
+import type { Notification, Role } from "./types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -130,6 +130,21 @@ export const STATUS_LABELS: Record<string, string> = {
   sewing: "Being sewn",
   finished: "Sewing finished",
 };
+
+/* Staff notifications carry the record they talk about. This turns that into
+   the page that shows the record, so a click opens the request at once. */
+export function notificationTarget(notif: Notification, role: Role | string): string | null {
+  if (!notif.entity || !notif.entity_id) return null;
+  const id = Number(notif.entity_id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  if (notif.entity === "document" && (role === "registrar" || role === "admin")) {
+    return `/staff/documents?focus=${id}`;
+  }
+  if (notif.entity === "uniform" && (role === "custodian" || role === "admin")) {
+    return `/staff/uniforms?focus=${id}`;
+  }
+  return null;
+}
 
 export function roleLabel(role: Role | string): string {
   switch (role) {

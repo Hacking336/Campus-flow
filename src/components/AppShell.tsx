@@ -5,7 +5,7 @@ import { useApi } from "../lib/useApi";
 import { api } from "../lib/api";
 import type { Notification } from "../lib/types";
 import { useTheme } from "../context/ThemeContext";
-import { roleLabel } from "../lib/format";
+import { notificationTarget, roleLabel } from "../lib/format";
 import { Avatar } from "./ui";
 import { Icon } from "./Icon";
 
@@ -88,6 +88,12 @@ export function AppShell() {
     }
   }
   const navigate = useNavigate();
+
+  function openNotification(notif: Notification, target: string) {
+    if (!notif.read_at) markNotificationRead(notif.id);
+    setNotifOpen(false);
+    navigate(target);
+  }
 
   // Poll notifications for student role to keep badge updated
   useEffect(() => {
@@ -311,26 +317,51 @@ export function AppShell() {
                         <p className="notification-popover-empty">No notifications yet.</p>
                       ) : (
                         <ul className="notification-popover-list">
-                          {notifications.slice(0, 8).map((notif) => (
-                            <li
-                              key={notif.id}
-                              className={`notification-popover-item ${notif.read_at ? "is-read" : "is-unread"}`}
-                            >
-                              <span className={`notification-icon tone-${notif.type === "success" ? "emerald" : notif.type === "warning" || notif.type === "error" ? "amber" : "sky"}`}>
-                                <Icon name={notif.type === "success" ? "check" : notif.type === "warning" || notif.type === "error" ? "alert" : "info"} size={14} />
-                              </span>
-                              <div className="notification-popover-copy">
-                                <strong>{notif.title}</strong>
-                                <p>{notif.message}</p>
-                                <small>{new Date(notif.created_at).toLocaleString()}</small>
-                              </div>
-                              {!notif.read_at ? (
-                                <button type="button" className="notification-popover-read" onClick={() => markNotificationRead(notif.id)} aria-label="Mark as read">
-                                  <Icon name="check" size={13} />
-                                </button>
-                              ) : null}
-                            </li>
-                          ))}
+                          {notifications.slice(0, 8).map((notif) => {
+                            const target = user ? notificationTarget(notif, user.role) : null;
+                            return (
+                              <li
+                                key={notif.id}
+                                className={`notification-popover-item ${notif.read_at ? "is-read" : "is-unread"}${target ? " is-clickable" : ""}`}
+                                onClick={target ? () => openNotification(notif, target) : undefined}
+                                onKeyDown={
+                                  target
+                                    ? (event) => {
+                                        if (event.key === "Enter" || event.key === " ") {
+                                          event.preventDefault();
+                                          openNotification(notif, target);
+                                        }
+                                      }
+                                    : undefined
+                                }
+                                role={target ? "button" : undefined}
+                                tabIndex={target ? 0 : undefined}
+                                title={target ? "Open this request" : undefined}
+                              >
+                                <span className={`notification-icon tone-${notif.type === "success" ? "emerald" : notif.type === "warning" || notif.type === "error" ? "amber" : "sky"}`}>
+                                  <Icon name={notif.type === "success" ? "check" : notif.type === "warning" || notif.type === "error" ? "alert" : "info"} size={14} />
+                                </span>
+                                <div className="notification-popover-copy">
+                                  <strong>{notif.title}</strong>
+                                  <p>{notif.message}</p>
+                                  <small>{new Date(notif.created_at).toLocaleString()}</small>
+                                </div>
+                                {!notif.read_at ? (
+                                  <button
+                                    type="button"
+                                    className="notification-popover-read"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      markNotificationRead(notif.id);
+                                    }}
+                                    aria-label="Mark as read"
+                                  >
+                                    <Icon name="check" size={13} />
+                                  </button>
+                                ) : null}
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>

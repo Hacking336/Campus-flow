@@ -6434,6 +6434,18 @@ body {
   background: color-mix(in srgb, var(--primary) 6%, transparent);
 }
 
+.notification-popover-item.is-clickable,
+.notification-item.is-clickable {
+  cursor: pointer;
+}
+
+.notification-popover-item.is-clickable:hover,
+.notification-popover-item.is-clickable:focus-visible,
+.notification-item.is-clickable:hover,
+.notification-item.is-clickable:focus-visible {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
 .notification-popover-copy {
   flex: 1;
   min-width: 0;

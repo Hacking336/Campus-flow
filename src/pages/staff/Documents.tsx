@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../../lib/useApi";
 import { useAuth } from "../../context/AuthContext";
@@ -14,7 +14,8 @@ const CANCELLABLE = ["requested", "processing", "ready"];
 
 export function StaffDocuments() {
   const { user } = useAuth();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const focusId = Number(params.get("focus")) || null;
   const [status, setStatus] = useState<string>(params.get("status") ?? "all");
   const [type, setType] = useState("");
   const [query, setQuery] = useState("");
@@ -34,6 +35,20 @@ export function StaffDocuments() {
   if (type) search.set("type", type);
   const path = `/documents?${search.toString()}`;
   const { data, error, loading, reload } = useApi<{ documents: DocumentRecord[] }>(path);
+
+  // A staff notification links here with ?focus=<id>: open that request at once
+  // instead of making staff search for the student.
+  const focusedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusId || !data || focusedRef.current === focusId) return;
+    const target = data.documents.find((doc) => doc.id === focusId);
+    if (!target) return;
+    focusedRef.current = focusId;
+    setEditing(target);
+    const next = new URLSearchParams(params);
+    next.delete("focus");
+    setParams(next, { replace: true });
+  }, [focusId, data, params, setParams]);
 
   const canManage = user?.role === "admin" || user?.role === "registrar";
   const documents = data?.documents ?? [];

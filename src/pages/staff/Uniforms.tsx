@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../../lib/useApi";
 import { useAuth } from "../../context/AuthContext";
@@ -14,7 +14,8 @@ const CATEGORY_FILTERS = ["all", "PE", "General", "Nursing"] as const;
 
 export function StaffUniforms() {
   const { user } = useAuth();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const focusId = Number(params.get("focus")) || null;
   const [status, setStatus] = useState<string>(params.get("status") ?? "all");
   const [category, setCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -35,6 +36,19 @@ export function StaffUniforms() {
   if (category !== "all") search.set("category", category);
   const path = `/uniforms?${search.toString()}`;
   const { data, error, loading, reload } = useApi<{ uniforms: UniformOrder[] }>(path);
+
+  // A staff notification links here with ?focus=<id>: open that order at once.
+  const focusedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusId || !data || focusedRef.current === focusId) return;
+    const target = data.uniforms.find((uniform) => uniform.id === focusId);
+    if (!target) return;
+    focusedRef.current = focusId;
+    setEditing(target);
+    const next = new URLSearchParams(params);
+    next.delete("focus");
+    setParams(next, { replace: true });
+  }, [focusId, data, params, setParams]);
 
   const canManage = user?.role === "admin" || user?.role === "custodian";
   const uniforms = data?.uniforms ?? [];
