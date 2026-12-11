@@ -97,3 +97,72 @@ export function actorName(user) {
 export function isValidRole(role) {
   return ["student", "registrar", "custodian", "admin"].includes(role);
 }
+
+const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv", "v", "vi"]);
+const NAME_PARTICLES = new Set(["de", "del", "dela", "van", "von", "der", "la", "le", "da", "di", "du", "san", "santa", "sto", "y"]);
+const FAKE_NAME_WORDS = new Set([
+  "abc",
+  "abcd",
+  "xyz",
+  "asdf",
+  "qwer",
+  "qwerty",
+  "zxcv",
+  "test",
+  "testing",
+  "student",
+  "sample",
+  "fake",
+  "random",
+  "name",
+  "firstname",
+  "lastname",
+  "unknown",
+  "none",
+  "null",
+  "admin",
+  "user",
+  "lorem",
+  "ipsum",
+]);
+const KEYBOARD_RUNS = ["qwerty", "asdf", "zxcv", "qazwsx", "qwe", "wer", "ert", "rty", "uio", "iop", "sdf", "dfg", "fgh", "ghj", "hjk", "jkl", "xcv", "cvb", "vbn", "bnm"];
+
+/**
+ * Reject obvious junk in a full name. The roster has no external identity
+ * check, so this catches random letters and placeholder text without blocking
+ * real names with particles, suffixes, hyphens or middle initials.
+ */
+export function looksLikeRealName(value) {
+  const raw = String(value || "").trim().replace(/\s+/g, " ");
+  if (!raw || raw.length < 4 || raw.length > 80) return false;
+  if (!/^[\p{L}.' ,-]+$/u.test(raw)) return false;
+
+  const parts = raw.replace(/,/g, " ").split(" ").filter(Boolean);
+  if (parts.length < 2) return false;
+
+  const normalized = parts.map((part) => part.toLowerCase().replace(/\./g, ""));
+  if (new Set(normalized).size !== normalized.length) return false;
+
+  let letters = 0;
+  let substantialParts = 0;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    const clean = part.replace(/\./g, "");
+    if (!clean) return false;
+    const lower = clean.toLowerCase();
+    // Allow a middle initial such as "P." as long as it is not the whole name.
+    if (/^\p{L}\.$/u.test(part) && index > 0) continue;
+    if (NAME_SUFFIXES.has(lower) || NAME_PARTICLES.has(lower)) continue;
+    if (clean.length < 2 || clean.length > 30) return false;
+    if (FAKE_NAME_WORDS.has(lower)) return false;
+    if (KEYBOARD_RUNS.some((run) => lower.includes(run))) return false;
+    if (/(.)\1{2,}/u.test(clean)) return false;
+    // A name part of three or more letters needs a vowel sound. Two-letter
+    // surnames such as "Ng" stay valid.
+    if (clean.length >= 3 && !/[aeiouy]/i.test(clean)) return false;
+    letters += clean.length;
+    substantialParts += 1;
+  }
+
+  return substantialParts >= 2 && letters >= 4;
+}

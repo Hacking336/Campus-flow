@@ -54,6 +54,10 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    if (dateRequested && dateReady && dateReady < dateRequested) {
+      setError("Date ready cannot be before the date requested.");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -157,8 +161,18 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
               onChange={(event) => setDateRequested(event.target.value)}
             />
           </Field>
-          <Field label="Date ready" htmlFor="doc-ready" hint="Filled automatically when marked ready.">
-            <input id="doc-ready" type="date" value={dateReady} onChange={(event) => setDateReady(event.target.value)} />
+          <Field
+            label="Date ready"
+            htmlFor="doc-ready"
+            hint="Filled automatically when marked ready. It cannot be before the date requested."
+          >
+            <input
+              id="doc-ready"
+              type="date"
+              value={dateReady}
+              min={dateRequested || undefined}
+              onChange={(event) => setDateReady(event.target.value)}
+            />
           </Field>
         </div>
 

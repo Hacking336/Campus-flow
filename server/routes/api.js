@@ -23,6 +23,7 @@ import {
   assert,
   dateValue,
   isValidRole,
+  looksLikeRealName,
   nowTimeString,
   requireAuth,
   requireRole,
@@ -381,6 +382,11 @@ router.post("/students", requireRole("registrar", "custodian", "admin"), (req, r
   assert(studentNo, 400, "Student number is required.");
   assert(/^[A-Za-z0-9-]+$/.test(studentNo), 400, "Student number may only contain letters, numbers and dashes.");
   assert(fullName, 400, "Full name is required.");
+  assert(
+    looksLikeRealName(fullName),
+    400,
+    "Enter a real full name with a first name and a last name. Random letters are not accepted."
+  );
   assert(!findStudent(studentNo), 409, "A student with that student number already exists.");
 
   if (req.body?.create_account && req.user.role !== "custodian") {
@@ -435,6 +441,11 @@ router.patch("/students/:studentNo", requireRole("registrar", "admin"), (req, re
   const student = requireStudent(req.params.studentNo, req.user);
   const fullName = req.body?.full_name !== undefined ? text(req.body.full_name, 80) : student.full_name;
   assert(fullName, 400, "Full name cannot be empty.");
+  assert(
+    looksLikeRealName(fullName),
+    400,
+    "Enter a real full name with a first name and a last name. Random letters are not accepted."
+  );
   const email = req.body?.email !== undefined ? text(req.body.email, 120) : student.email;
   if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
 
@@ -594,6 +605,10 @@ router.post("/students/import", requireRole("registrar", "admin"), (req, res) =>
         errors.push(`Line ${line}: student_no and full_name are required.`);
         continue;
       }
+      if (!looksLikeRealName(fullName)) {
+        errors.push(`Line ${line}: enter a real full name with a first name and a last name.`);
+        continue;
+      }
       const existing = findStudent(studentNo);
       if (existing) {
         db.prepare(
@@ -708,9 +723,7 @@ router.get("/documents", requireRole("registrar", "admin"), (req, res) => {
          FROM documents d
          JOIN students s ON s.student_no = d.student_no
         ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-        ORDER BY
-          CASE d.status WHEN 'ready' THEN 0 WHEN 'processing' THEN 1 WHEN 'requested' THEN 2 ELSE 3 END,
-          COALESCE(d.date_requested, '') DESC, d.id DESC
+        ORDER BY COALESCE(d.date_requested, '') DESC, d.id DESC
         LIMIT ?`
     )
     .all(...params, limit);
@@ -735,6 +748,11 @@ function readDocumentBody(body, current = {}) {
 
   if (["ready", "claimed"].includes(status) && !dateReady) dateReady = todayString();
   if (status === "requested" && !dateRequested) dateRequested = todayString();
+  assert(
+    !dateRequested || !dateReady || dateReady >= dateRequested,
+    400,
+    "Date ready cannot be before the date requested."
+  );
 
   return { docType, status, dateRequested, dateReady, remarks: body.remarks !== undefined ? text(body.remarks, 500) : current.remarks ?? null };
 }

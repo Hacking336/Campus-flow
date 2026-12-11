@@ -185,7 +185,7 @@ test("registrar status updates add timeline events and student notifications", a
   const patched = await api(`/documents/${id}`, {
     method: "PATCH",
     token: registrar,
-    body: { status: "ready", date_ready: "2026-12-04" },
+    body: { status: "ready" },
   });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
   assert.equal(patched.body.document.status, "ready");

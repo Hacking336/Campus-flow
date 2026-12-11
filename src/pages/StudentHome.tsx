@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../lib/useApi";
 import { useAuth } from "../context/AuthContext";
 import type { DocStatus, OverviewResponse, PeItem, UniformStatus } from "../lib/types";
@@ -21,6 +21,7 @@ const PE_ITEM_LABELS: Record<PeItem, string> = { Pants: "P.E. Pants", Shirt: "P.
 
 export function StudentHome() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data, error, loading, reload } = useApi<OverviewResponse>("/me/overview");
 
   if (loading && !data) return <Spinner label="Loading your pick-up summary" />;
@@ -111,8 +112,22 @@ export function StudentHome() {
       <section className="stat-grid">
         <StatCard label="Documents ready" value={readyDocs.length} icon="file" tone="emerald" hint="At the Registrar's Office" />
         <StatCard label="Uniforms ready" value={readyUniforms.length} icon="shirt" tone="violet" hint="At the Property Office" />
-        <StatCard label="In progress" value={inProgress.length} icon="clock" tone="amber" hint="Still being prepared" />
-        <StatCard label="Claimed" value={totalClaimed} icon="check" tone="sky" hint="Completed pick-ups" />
+        <StatCard
+          label="In progress"
+          value={inProgress.length}
+          icon="clock"
+          tone="amber"
+          hint="Still being prepared"
+          onClick={() => document.getElementById("in-progress")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        />
+        <StatCard
+          label="Claimed"
+          value={totalClaimed}
+          icon="check"
+          tone="sky"
+          hint="Completed pick-ups"
+          onClick={() => navigate("/records")}
+        />
       </section>
 
       <div className="home-grid">
@@ -244,7 +259,7 @@ export function StudentHome() {
         </div>
 
         <div className="home-side">
-          <section className="card">
+          <section className="card" id="in-progress">
             <div className="card-head">
               <div>
                 <h2>In progress</h2>
