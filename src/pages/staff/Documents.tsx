@@ -8,7 +8,7 @@ import type { DocumentRecord } from "../../lib/types";
 import { dateLabel, DOC_TYPES, formatDate, formatDateTime } from "../../lib/format";
 import { EmptyState, PageError, Spinner, StatusTrack } from "../../components/ui";
 import { Icon } from "../../components/Icon";
-import { CancelRecordModal, DocumentModal } from "../../components/RecordModals";
+import { CancelRecordModal, DocumentModal, DocumentRequestModal } from "../../components/RecordModals";
 import { Timeline } from "../../components/Timeline";
 
 const STATUS_FILTERS = ["all", "requested", "processing", "ready", "claimed", "cancelled"] as const;
@@ -25,6 +25,7 @@ export function StaffDocuments() {
   const [debounced, setDebounced] = useState("");
   const [limit, setLimit] = useState(200);
   const [editing, setEditing] = useState<DocumentRecord | null>(null);
+  const [showNew, setShowNew] = useState(false);
   const [cancelling, setCancelling] = useState<DocumentRecord | null>(null);
   const [timelineDoc, setTimelineDoc] = useState<DocumentRecord | null>(null);
 
@@ -114,6 +115,12 @@ export function StaffDocuments() {
                 </option>
               ))}
             </select>
+            {canManage ? (
+              <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
+                <Icon name="plus" size={16} />
+                New request
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -237,6 +244,13 @@ export function StaffDocuments() {
           </>
         )}
       </section>
+
+      {showNew ? (
+        <DocumentRequestModal
+          onClose={() => setShowNew(false)}
+          onSaved={reload}
+        />
+      ) : null}
 
       {editing ? (
         <DocumentModal

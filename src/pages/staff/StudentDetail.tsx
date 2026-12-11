@@ -19,6 +19,7 @@ import {
   CancelRecordModal,
   DeleteStudentModal,
   DocumentModal,
+  DocumentRequestModal,
   StudentModal,
   UniformItemsModal,
   UniformModal,
@@ -43,6 +44,7 @@ type ModalState =
   | { type: "uniform"; record: UniformOrder }
   | { type: "uniform-items" }
   | { type: "new-uniform" }
+  | { type: "new-document" }
   | { type: "edit-student" }
   | { type: "account" }
   | { type: "delete-student" }
@@ -197,6 +199,11 @@ export function StudentDetail() {
             <h2>Document records</h2>
             <p>Registrar records linked to {student.student_no}.</p>
           </div>
+          {canDocs ? (
+            <button type="button" className="btn btn-primary" onClick={() => setModal({ type: "new-document" })}>
+              <Icon name="plus" size={16} /> Add request
+            </button>
+          ) : null}
         </div>
 
         {documents.length === 0 ? (
@@ -432,6 +439,14 @@ export function StudentDetail() {
         <UniformItemsModal
           studentNo={student.student_no}
           studentName={student.full_name}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
+      ) : null}
+
+      {modal?.type === "new-document" ? (
+        <DocumentRequestModal
+          student={{ student_no: student.student_no, full_name: student.full_name, avatar: account.avatar }}
           onClose={() => setModal(null)}
           onSaved={reload}
         />
