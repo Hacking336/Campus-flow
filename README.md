@@ -98,6 +98,8 @@ The app tracks documents; it does not create requests. There is no “Add docume
 
 Statuses: **Requested → Processing → Ready for pick-up → Claimed** (or Cancelled). Marking a document ready fills **Date ready** automatically. The student's home page highlights ready documents and shows remarks, office, and date.
 
+**Claim slip.** Marking a document or uniform **Claimed** records one slip with a receipt number (`CF-<date>-D<id>` or `-U<id>`). The Slip button on a claimed row opens a printable page with the student, the item, the staff member who released it, and two signature lines. A record claimed before this feature existed gets its slip the first time the button is used.
+
 Both desks show a **progress strip** on every record — Requested → Processing → Ready → Claimed for documents, Ordered → Ready → Claimed for uniforms — so the finished steps, the current stage, and what is still outstanding are visible at a glance in the staff tables, a student's record, and the student's own screens.
 
 ### Uniform orders
@@ -124,6 +126,7 @@ Custodian and admin can mark the tailoring desk open or closed with the **Accept
 - **Home** — greeting, count of ready items, ready document/uniform cards with remarks and pick-up location, in-progress list, tailoring availability, office hours and pick-up reminder.
 - **My records** — tabbed document and uniform tables including status, dates, tailoring, remarks, and who last updated each record.
 - **P.E. stock card** — the P.E. Pants and P.E. Shirt sizes currently on hand, with pieces left, the student's own sizes outlined, and low stock in amber — reference only, no ordering.
+- **Pick-up pass** — every ready item has a **Show pick-up pass** button. It shows a QR code for that one item. Staff scan it at the counter, the matching request opens, and the pass stops working after one use or 24 hours.
 - **Profile** — profile photo upload with a crop step (drag, zoom, rotate, then save; exported at 320×320), name and email, student enrollment details, password change, and light / dark / system theme.
 
 ![Student records](screenshots/student-records.png)
@@ -133,7 +136,7 @@ Custodian and admin can mark the tailoring desk open or closed with the **Accept
 - **Overview** — ready counters, today's claims, quick student search, ready queues, tailoring toggle, low-stock alert, recent activity.
 - **Students** — search by student number/name/program, ready and pending counts, account status; **Add student** and **Import list** (registrar and admin); tap any student to open their record.
 - **Student record** — everything for one student: documents, uniform records, account controls, and add/edit dialogs.
-- **Document records / Uniform orders** — filterable queues with a per-record progress strip, status chips, remarks, last-updater, and role-appropriate editing.
+- **Document records / Uniform orders** — filterable queues with a per-record progress strip, status chips, remarks, last-updater, and role-appropriate editing. Tick several rows to **Mark ready** or **Mark claimed** in one step, **Export CSV** downloads what is filtered, **Check pass** reads a student's QR code, and **Slip** prints the claim slip of a claimed record.
 - **PE inventory** — one panel per piece (P.E. Pants S–3XL, P.E. Shirt XS–3XL) with a card per size, ± controls, low-stock highlighting, and the tailoring toggle.
 - **Accounts** — staff logins (create/edit/reset/remove) and student logins (reset/remove). Removing a login never deletes records.
 - **Settings** — school year, semester, office hours, pick-up reminder, default student password, self-registration toggle, tailoring availability.
@@ -157,6 +160,9 @@ uniform_orders (student_no FK, category, item, size, status, tailoring_status,
 pe_inventory (item PK, size PK, quantity)  -- item is 'Pants' or 'Shirt'
 settings (key, value)
 activity_log (actor, action, entity, entity_id, detail, created_at)
+qr_tokens (token_hash PK, entity_type, entity_id, student_no, expires_at, used_at, ...)
+claim_receipts (receipt_number UNIQUE, entity_type, entity_id, student_no, item_description,
+                office, released_to, released_by, released_at)
 ```
 
 Each desk only sees its own work: the registrar's overview, student records and activity feed show document requests, and the Property Office's show uniform orders and P.E. stock. Only the administrator sees both. This is enforced in the API (a registrar calling `/uniforms` gets 403, and student records return an empty uniform list for them), not just in the interface.
@@ -204,3 +210,5 @@ This is designed as a self-contained capstone/demo system running on one machine
 - Add institutional single sign-on if the campus already has it.
 - Remove or gate the demo account shortcuts on the sign-in screen.
 - Review data privacy rules for storing student records and profile photos (photos are currently stored as resized data URLs in SQLite).
+- Optional email notices are off unless `RESEND_API_KEY` (and `MAIL_FROM`) are set on the server. A ready item then emails the student's address on file. A failed send never blocks the staff save.
+- A GitHub Actions job pings `/api/health` every 10 minutes during office hours to keep the free Render instance awake.

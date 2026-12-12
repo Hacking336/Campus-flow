@@ -85,6 +85,30 @@ The pre-cutover exports stay in `backups/`:
 * **Restore data:** follow "Restore a backup" above with the snapshot taken
   before the change.
 
+## Move to a real database (planned)
+
+The mirrored SQLite file allows one writer only. Before the app serves more than
+one office at a time, move the data to Postgres. This is not done yet, and it is
+a rewrite of the data layer, not a settings change.
+
+Step 1 is already available: export every table to JSON.
+
+```bash
+node scripts/export-data.mjs            # data/export-<UTC>.json
+node scripts/export-data.mjs backup.json
+```
+
+The script opens the database read-only, so it cannot change a row. Use the file
+as the import source and as an off-server backup.
+
+Step 2 is the code change: `server/db.js` and the routes use the synchronous
+`node:sqlite` API (`prepare().get/all/run`). Postgres needs an async client and a
+compatible helper layer, plus a rewrite of `transaction()`.
+
+Step 3 is the cutover: stop writes, export, import, verify counts per table, then
+point `DB_FILE` consumers at the new client. Keep the SQLite export until the new
+store has answered one full working day.
+
 ## Known limits
 
 * The mirror is an object store, not a block device: a hard kill between two
@@ -95,3 +119,7 @@ The pre-cutover exports stay in `backups/`:
   that waits for the boot restore (~3 s).
 * Avatars are stored as data URLs inside `users.avatar`, so they persist with the
   mirrored database and need no separate object.
+* The unused `pickup_appointments` table and its two columns were dropped at
+  startup; databases from before that change are cleaned automatically.
+* Ready-item emails are optional. Without `RESEND_API_KEY` the server sends
+  nothing and behaves exactly as before.

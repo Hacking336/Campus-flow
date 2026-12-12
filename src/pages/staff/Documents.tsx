@@ -6,10 +6,13 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import type { DocumentRecord } from "../../lib/types";
 import { dateLabel, DOC_TYPES, formatDate, formatDateTime } from "../../lib/format";
-import { EmptyState, PageError, Spinner, StatusTrack } from "../../components/ui";
+import { EmptyState, PageError, Spinner, StatusBadge, StatusTrack } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { CancelRecordModal, DocumentModal, DocumentRequestModal } from "../../components/RecordModals";
 import { Timeline } from "../../components/Timeline";
+import { QrScanModal, type QrFound } from "../../components/QrScanModal";
+import { csvStamp, downloadCsv } from "../../lib/csv";
+import { printClaimSlip } from "../../lib/print";
 
 const STATUS_FILTERS = ["all", "requested", "processing", "ready", "claimed", "cancelled"] as const;
 const CANCELLABLE = ["requested", "processing", "ready"];
@@ -28,6 +31,9 @@ export function StaffDocuments() {
   const [showNew, setShowNew] = useState(false);
   const [cancelling, setCancelling] = useState<DocumentRecord | null>(null);
   const [timelineDoc, setTimelineDoc] = useState<DocumentRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -36,6 +42,7 @@ export function StaffDocuments() {
 
   useEffect(() => {
     setLimit(200);
+    setSelectedIds(new Set());
   }, [debounced, status, type]);
 
   const search = new URLSearchParams();
@@ -87,6 +94,108 @@ export function StaffDocuments() {
   const canManage = user?.role === "admin" || user?.role === "registrar";
   const documents = data?.documents ?? [];
 
+  const toggleSelected = (id: number) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allSelected = documents.length > 0 && documents.every((doc) => selectedIds.has(doc.id));
+  const toggleAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(documents.map((doc) => doc.id)));
+  };
+
+  // Pick-up day comes in batches, so several records can move to Ready or
+  // Claimed at once. Each record keeps its own notification and timeline row.
+  const handleBulk = async (nextStatus: "ready" | "claimed") => {
+    const chosen = documents.filter((doc) => selectedIds.has(doc.id));
+    if (chosen.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    let done = 0;
+    const failed: string[] = [];
+    for (const doc of chosen) {
+      if (doc.status === nextStatus) continue;
+      const allowed = nextStatus === "ready" ? ["requested", "processing"] : ["ready"];
+      if (!allowed.includes(doc.status)) {
+        failed.push(`${doc.student_no} (${doc.status})`);
+        continue;
+      }
+      try {
+        await api(`/documents/${doc.id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) });
+        done += 1;
+      } catch (error) {
+        failed.push(`${doc.student_no}: ${(error as Error).message}`);
+      }
+    }
+    setBulkBusy(false);
+    setSelectedIds(new Set());
+    reload();
+    if (failed.length === 0) {
+      notify(`${done} request${done === 1 ? "" : "s"} marked ${nextStatus}.`, "success");
+    } else {
+      notify(`${done} updated. Not updated: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? "…" : ""}`, "error");
+    }
+  };
+
+  const handleExport = () => {
+    const rows: (string | number | null)[][] = [
+      ["Student number", "Student", "Program", "Document", "Status", "Requested", "Ready", "Remarks", "Updated by", "Last update"],
+    ];
+    for (const doc of documents) {
+      rows.push([
+        doc.student_no,
+        doc.full_name ?? "",
+        doc.program ?? "",
+        doc.doc_type,
+        doc.status,
+        doc.date_requested ?? "",
+        doc.date_ready ?? "",
+        doc.remarks ?? "",
+        doc.updated_by ?? doc.encoded_by,
+        doc.updated_at,
+      ]);
+    }
+    downloadCsv(`campusflow-documents-${csvStamp()}.csv`, rows);
+    notify(`${documents.length} record${documents.length === 1 ? "" : "s"} exported.`, "success");
+  };
+
+  const handleSlip = async (doc: DocumentRecord) => {
+    try {
+      const payload = await api<{
+        receipt: { receipt_number: string; released_to: string; released_by: string; released_at: string; item_description: string; office: string };
+      }>(`/receipts/document/${doc.id}`);
+      const opened = printClaimSlip({
+        receiptNumber: payload.receipt.receipt_number,
+        releasedTo: payload.receipt.released_to,
+        releasedBy: payload.receipt.released_by,
+        releasedAt: payload.receipt.released_at,
+        item: payload.receipt.item_description,
+        office: payload.receipt.office,
+        studentNo: doc.student_no,
+      });
+      if (!opened) notify("Allow pop-ups for this site to print the slip.", "error");
+    } catch (error) {
+      notify((error as Error).message, "error");
+    }
+  };
+
+  const handleScanFound = async (found: QrFound) => {
+    setScanOpen(false);
+    if (found.entity_type !== "document") {
+      notify("That pass is for a uniform order. Use the Uniform orders page.", "info");
+      return;
+    }
+    try {
+      const payload = await api<{ document: DocumentRecord }>(`/documents/${found.entity_id}`);
+      setEditing(payload.document);
+    } catch (error) {
+      notify((error as Error).message, "error");
+    }
+  };
+
   return (
     <div className="page-stack">
       <section className="dash-panel record-panel">
@@ -121,6 +230,18 @@ export function StaffDocuments() {
                 New request
               </button>
             ) : null}
+            <button type="button" className="btn btn-ghost" onClick={() => setScanOpen(true)}>
+              <Icon name="qr" size={16} /> Check pass
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={handleExport}
+              disabled={documents.length === 0}
+              title="Download the records shown as a CSV file"
+            >
+              <Icon name="download" size={16} /> Export CSV
+            </button>
           </div>
         </div>
 
@@ -138,6 +259,25 @@ export function StaffDocuments() {
             </button>
           ))}
         </div>
+
+        {canManage && selectedIds.size > 0 ? (
+          <div className="bulk-bar" role="region" aria-label="Bulk actions">
+            <span>
+              <strong>{selectedIds.size}</strong> selected
+            </span>
+            <div className="row-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleBulk("ready")} disabled={bulkBusy}>
+                <Icon name="check" size={15} /> Mark ready
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleBulk("claimed")} disabled={bulkBusy}>
+                <Icon name="check" size={15} /> Mark claimed
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedIds(new Set())}>
+                Clear
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {error ? <PageError message={error} onRetry={reload} /> : null}
 
@@ -159,6 +299,16 @@ export function StaffDocuments() {
               <table className="data-table">
                 <thead>
                   <tr>
+                    {canManage ? (
+                      <th className="checkbox-cell">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={toggleAll}
+                          aria-label="Select every record on this page"
+                        />
+                      </th>
+                    ) : null}
                     <th>Student</th>
                     <th>Document</th>
                     <th>Progress</th>
@@ -171,7 +321,17 @@ export function StaffDocuments() {
                 </thead>
                 <tbody>
                   {documents.map((doc) => (
-                    <tr key={doc.id}>
+                    <tr key={doc.id} className={selectedIds.has(doc.id) ? "is-selected" : undefined}>
+                      {canManage ? (
+                        <td className="checkbox-cell">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(doc.id)}
+                            onChange={() => toggleSelected(doc.id)}
+                            aria-label={`Select ${doc.full_name}'s ${doc.doc_type} request`}
+                          />
+                        </td>
+                      ) : null}
                       <td>
                         <div className="cell-primary">
                           <strong>{doc.full_name}</strong>
@@ -215,6 +375,11 @@ export function StaffDocuments() {
                             >
                               <Icon name="edit" size={15} /> Update
                             </button>
+                            {doc.status === "claimed" ? (
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleSlip(doc)}>
+                                <Icon name="download" size={15} /> Slip
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
@@ -230,6 +395,48 @@ export function StaffDocuments() {
                 </tbody>
               </table>
             </div>
+            {/* Phone layout: the table above is hidden below 720px. */}
+            <div className="mobile-record-list">
+              {documents.map((doc) => (
+                <article className="mobile-record" key={`m-${doc.id}`}>
+                  <div className="mobile-record-head">
+                    <div className="cell-primary">
+                      <strong>{doc.full_name}</strong>
+                      <small>
+                        {doc.student_no} · {doc.doc_type}
+                      </small>
+                    </div>
+                    <StatusBadge status={doc.status} />
+                  </div>
+                  <div className="mobile-record-meta">
+                    <span>Requested {formatDate(doc.date_requested)}</span>
+                    <span>{doc.date_ready ? `Ready ${dateLabel(doc.date_ready)}` : "Not ready yet"}</span>
+                    {doc.remarks ? <span>{doc.remarks}</span> : null}
+                  </div>
+                  {canManage ? (
+                    <div className="row-actions">
+                      {CANCELLABLE.includes(doc.status) ? (
+                        <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={() => setCancelling(doc)}>
+                          <Icon name="close" size={15} /> Cancel
+                        </button>
+                      ) : null}
+                      {doc.status === "claimed" ? (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleSlip(doc)}>
+                          <Icon name="download" size={15} /> Slip
+                        </button>
+                      ) : null}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTimelineDoc(doc)}>
+                        <Icon name="clock" size={15} /> Timeline
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(doc)}>
+                        <Icon name="edit" size={15} /> Update
+                      </button>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+
             <p className="table-foot">
               {documents.length} record{documents.length === 1 ? "" : "s"} shown
               {data?.total && data.total > documents.length ? ` of ${data.total}` : ""} · statuses are updated by registrar staff
@@ -244,6 +451,8 @@ export function StaffDocuments() {
           </>
         )}
       </section>
+
+      {scanOpen ? <QrScanModal onFound={handleScanFound} onClose={() => setScanOpen(false)} /> : null}
 
       {showNew ? (
         <DocumentRequestModal

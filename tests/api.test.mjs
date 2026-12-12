@@ -432,6 +432,73 @@ test("QR tokens are generated for ready requests", async () => {
   assert.match(notReady.body.error, /not ready/i);
 });
 
+test("a student pass opens its own request and works once", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const student = await login("2024-00101", "Campus123");
+  const created = await api("/students/2024-00101/document-request", {
+    method: "POST",
+    token: student,
+    body: { doc_type: "Good Moral", remarks: "pass check" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.document.id;
+  const ready = await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  assert.equal(ready.status, 200);
+
+  const pass = await api("/qr/student", {
+    method: "POST",
+    token: student,
+    body: { entity_type: "document", entity_id: id },
+  });
+  assert.equal(pass.status, 200, JSON.stringify(pass.body));
+  assert.equal(pass.body.entity_id, id);
+
+  const checked = await api("/qr/verify", { method: "POST", token: registrar, body: { token: pass.body.token } });
+  assert.equal(checked.status, 200, JSON.stringify(checked.body));
+  assert.equal(checked.body.entity_id, id);
+  assert.equal(checked.body.student_no, "2024-00101");
+
+  const again = await api("/qr/verify", { method: "POST", token: registrar, body: { token: pass.body.token } });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /already used/i);
+
+  const custodian = await login("custodian", "custodian123");
+  const second = await api("/qr/student", {
+    method: "POST",
+    token: student,
+    body: { entity_type: "document", entity_id: id },
+  });
+  const otherDesk = await api("/qr/verify", { method: "POST", token: custodian, body: { token: second.body.token } });
+  assert.equal(otherDesk.status, 403);
+});
+
+test("claiming a request records one claim slip", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const created = await api("/students/2025-00308/document-request", {
+    method: "POST",
+    token: registrar,
+    body: { doc_type: "TOR", remarks: "claim slip check" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.document.id;
+
+  const early = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(early.status, 409, "a slip needs a claimed record");
+
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  const claimed = await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "claimed" } });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+
+  const slip = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(slip.status, 200, JSON.stringify(slip.body));
+  assert.equal(slip.body.receipt.entity_id, id);
+  assert.match(slip.body.receipt.receipt_number, /^CF-\d{8}-D\d+$/);
+  assert.equal(slip.body.receipt.item_description, "TOR");
+
+  const repeat = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(repeat.body.receipt.receipt_number, slip.body.receipt.receipt_number, "one slip per request");
+});
+
 /* ------------------------------------------------------------------ */
 /* Contract + durability configuration                                  */
 /* ------------------------------------------------------------------ */

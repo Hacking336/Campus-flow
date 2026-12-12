@@ -17,6 +17,7 @@ import {
   uploadFile,
 } from "../db.js";
 import { persistUpload, readUpload } from "../durable.js";
+import { sendReadyNotice } from "../mailer.js";
 import { hashPassword } from "../security.js";
 import {
   actorName,
@@ -130,6 +131,35 @@ function notifyRole(role, { title, message, type = "info", entity = null, entity
       entityId: entityId === null ? null : String(entityId),
     });
   }
+}
+
+/* A claim slip gives the office a receipt number and proof of who released the
+   item. One slip per request: re-claiming the same request keeps the first one. */
+function createClaimReceipt({ entityType, requestId, studentNo, itemDescription, office, releasedBy }) {
+  const student = db.prepare("SELECT full_name FROM students WHERE student_no = ?").get(studentNo);
+  const day = todayString().replace(/-/g, "");
+  const prefix = entityType === "document" ? "D" : "U";
+  const receiptNumber = `CF-${day}-${prefix}${requestId}`;
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO claim_receipts
+       (request_id, student_no, entity_type, entity_id, receipt_number, item_description, office, released_to, released_by, released_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(receipt_number) DO NOTHING`
+  ).run(
+    requestId,
+    studentNo,
+    entityType,
+    requestId,
+    receiptNumber,
+    itemDescription,
+    office,
+    student?.full_name || studentNo,
+    releasedBy,
+    now,
+    now
+  );
+  return db.prepare("SELECT * FROM claim_receipts WHERE receipt_number = ?").get(receiptNumber);
 }
 
 /* P.E. Pants and P.E. Shirt are counted separately, each with its own sizes. */
@@ -827,6 +857,26 @@ router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => 
       entity: "document",
       entityId: current.id,
     });
+    if (data.status === "ready") {
+      const student = db.prepare("SELECT full_name, email FROM students WHERE student_no = ?").get(current.student_no);
+      sendReadyNotice({
+        to: student?.email,
+        name: student?.full_name,
+        item: data.docType,
+        office: "Registrar's Office",
+        pickupNote: getSetting("pickup_note"),
+      });
+    }
+    if (data.status === "claimed") {
+      createClaimReceipt({
+        entityType: "document",
+        requestId: current.id,
+        studentNo: current.student_no,
+        itemDescription: data.docType,
+        office: "Registrar's Office",
+        releasedBy: actorName(req.user),
+      });
+    }
   }
   res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
 });
@@ -1143,6 +1193,26 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
           entity: "uniform",
           entityId: current.id,
         });
+        if (data.status === "ready") {
+          const student = db.prepare("SELECT full_name, email FROM students WHERE student_no = ?").get(current.student_no);
+          sendReadyNotice({
+            to: student?.email,
+            name: student?.full_name,
+            item: `${data.category}${data.item ? ` ${data.item}` : ""}`,
+            office: "Property Office",
+            pickupNote: getSetting("pickup_note"),
+          });
+        }
+        if (data.status === "claimed") {
+          createClaimReceipt({
+            entityType: "uniform",
+            requestId: current.id,
+            studentNo: current.student_no,
+            itemDescription: `${data.category}${data.item ? ` ${data.item}` : ""}${data.size ? ` · ${data.size}` : ""}`,
+            office: "Property Office",
+            releasedBy: actorName(req.user),
+          });
+        }
       }
     }
 
@@ -1824,6 +1894,48 @@ router.get(
 );
 
 /* ------------------------------------------------------------------ */
+/* Claim slips                                                         */
+/* ------------------------------------------------------------------ */
+
+router.get("/receipts/:entity/:id", requireStaff, (req, res) => {
+  const entity = String(req.params.entity);
+  assert(["document", "uniform"].includes(entity), 400, "Claim slips exist for documents and uniforms only.");
+  const scope = deskScope(req.user.role);
+  assert(
+    scope === "all" || (scope === "documents" && entity === "document") || (scope === "uniforms" && entity === "uniform"),
+    403,
+    "That claim slip belongs to the other office."
+  );
+  let row = db
+    .prepare("SELECT * FROM claim_receipts WHERE entity_type = ? AND entity_id = ? ORDER BY id DESC LIMIT 1")
+    .get(entity, req.params.id);
+
+  // Items claimed before claim slips existed still deserve a slip. Build one
+  // from the record itself, once, instead of making staff mark it Claimed again.
+  if (!row) {
+    const id = Number(req.params.id);
+    const record =
+      entity === "document"
+        ? db.prepare("SELECT * FROM documents WHERE id = ?").get(id)
+        : db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(id);
+    assert(record, 404, "Record not found.");
+    assert(record.status === "claimed", 409, "Mark this record Claimed first, then print the slip.");
+    row = createClaimReceipt({
+      entityType: entity,
+      requestId: id,
+      studentNo: record.student_no,
+      itemDescription:
+        entity === "document"
+          ? record.doc_type
+          : `${record.category}${record.item ? ` ${record.item}` : ""}${record.size ? ` · ${record.size}` : ""}`,
+      office: entity === "document" ? "Registrar's Office" : "Property Office",
+      releasedBy: record.updated_by || record.encoded_by || "Staff",
+    });
+  }
+  res.json({ receipt: row });
+});
+
+/* ------------------------------------------------------------------ */
 /* QR Token Generation                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1838,21 +1950,36 @@ router.post('/qr/student', requireAuth, (req, res) => {
   const studentNo = req.user.student_no;
   assert(studentNo, 403, 'Student identity required.');
 
-  // Find the student's eligible ready request
-  let request;
-  let entityType;
+  // A student can have several ready items, so the request may name one. With
+  // no target the newest ready record is used, which is the old behaviour.
+  const wantedType = text(req.body?.entity_type, 20);
+  const wantedId = Number(req.body?.entity_id) || null;
+  let request = null;
+  let entityType = null;
 
-  // Check documents first
-  const doc = db.prepare("SELECT * FROM documents WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
-  if (doc) {
-    request = doc;
-    entityType = 'document';
+  if (wantedType || wantedId) {
+    assert(['document', 'uniform'].includes(wantedType), 400, 'Choose a document or uniform pass.');
+    assert(wantedId, 400, 'Choose the ready item for this pass.');
+    entityType = wantedType;
+    request =
+      wantedType === 'document'
+        ? db.prepare('SELECT * FROM documents WHERE id = ? AND student_no = ?').get(wantedId, studentNo)
+        : db.prepare('SELECT * FROM uniform_orders WHERE id = ? AND student_no = ?').get(wantedId, studentNo);
+    assert(request, 404, 'That request is not on your account.');
+    assert(request.status === 'ready', 400, 'That item is not ready for pick-up yet.');
   } else {
-    // Check uniforms
-    const uniform = db.prepare("SELECT * FROM uniform_orders WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
-    if (uniform) {
-      request = uniform;
-      entityType = 'uniform';
+    // Check documents first
+    const doc = db.prepare("SELECT * FROM documents WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+    if (doc) {
+      request = doc;
+      entityType = 'document';
+    } else {
+      // Check uniforms
+      const uniform = db.prepare("SELECT * FROM uniform_orders WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+      if (uniform) {
+        request = uniform;
+        entityType = 'uniform';
+      }
     }
   }
 
@@ -1870,12 +1997,13 @@ router.post('/qr/student', requireAuth, (req, res) => {
   const { rawToken, tokenHash } = generateQrToken();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours
 
+  // Retire the previous active pass first: doing it after the insert would
+  // also mark the brand-new token as used, because it is still unused then.
+  db.prepare("UPDATE qr_tokens SET used_at = ? WHERE entity_type = ? AND entity_id = ? AND used_at IS NULL").run(new Date().toISOString(), entityType, request.id);
+
   db.prepare(
     `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(tokenHash, entityType, request.id, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
-
-  // If there was a previous active token for this request, invalidate it
-  db.prepare("UPDATE qr_tokens SET used_at = ? WHERE entity_type = ? AND entity_id = ? AND used_at IS NULL").run(new Date().toISOString(), entityType, request.id);
+  ).run(tokenHash, entityType, request.id, studentNo, entityType === 'uniform' ? 'Property Office' : "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
 
   logActivity({
     actor: actorName(req.user),
@@ -1919,7 +2047,7 @@ router.post('/qr/generate', requireStaff, (req, res) => {
 
   db.prepare(
     `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(tokenHash, entityType, entityId, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
+  ).run(tokenHash, entityType, entityId, studentNo, entityType === 'uniform' ? 'Property Office' : "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
 
   logActivity({
     actor: actorName(req.user),
@@ -1930,6 +2058,72 @@ router.post('/qr/generate', requireStaff, (req, res) => {
   });
 
   res.json({ token: rawToken, expires_at: expiresAt, entity_type: entityType, entity_id: entityId });
+});
+
+/* ------------------------------------------------------------------ */
+/* Pick-up pass checking (the staff side of the QR pass)               */
+/* ------------------------------------------------------------------ */
+
+// A student pass is a random token. Only its hash is stored, so a leaked
+// database cannot be turned back into working passes.
+function tokenHashOf(raw) {
+  return createHash('sha256').update(String(raw)).digest('hex');
+}
+
+/* POST /api/qr/verify - a staff member checks a student's pass, then the
+   normal record screen opens and the usual Claimed action releases the item.
+   The pass is single use: a second scan is refused. */
+router.post('/qr/verify', requireStaff, (req, res) => {
+  const raw = text(req.body?.token, 200);
+  assert(raw, 400, 'Scan or paste the student pass code.');
+
+  const row = db.prepare('SELECT * FROM qr_tokens WHERE token_hash = ?').get(tokenHashOf(raw));
+  assert(row, 404, 'That pick-up pass is not valid.');
+  assert(!row.used_at, 409, 'That pick-up pass was already used.');
+  assert(Date.parse(row.expires_at) > Date.now(), 409, 'That pick-up pass has expired. Ask the student to show a new pass.');
+
+  // Each desk only releases its own work, the same rule the list routes use.
+  const scope = deskScope(req.user.role);
+  assert(
+    scope === 'all' || (scope === 'documents' && row.entity_type === 'document') || (scope === 'uniforms' && row.entity_type === 'uniform'),
+    403,
+    'That pass belongs to the other office.'
+  );
+
+  const record =
+    row.entity_type === 'document'
+      ? db
+          .prepare(
+            `SELECT d.*, s.full_name, s.program FROM documents d
+               JOIN students s ON s.student_no = d.student_no WHERE d.id = ?`
+          )
+          .get(row.entity_id)
+      : db
+          .prepare(
+            `SELECT u.*, s.full_name, s.program FROM uniform_orders u
+               JOIN students s ON s.student_no = u.student_no WHERE u.id = ?`
+          )
+          .get(row.entity_id);
+
+  assert(record, 404, 'The request on this pass no longer exists.');
+  assert(record.status === 'ready', 409, 'That item is not ready for pick-up any more.');
+
+  db.prepare('UPDATE qr_tokens SET used_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+  logActivity({
+    actor: actorName(req.user),
+    action: 'checked QR pass',
+    entity: row.entity_type,
+    entityId: String(row.entity_id),
+    detail: `${row.student_no} · pass checked, ready to release`,
+  });
+
+  res.json({
+    entity_type: row.entity_type,
+    entity_id: row.entity_id,
+    student_no: row.student_no,
+    full_name: record.full_name,
+    record,
+  });
 });
 
 export default router;

@@ -75,9 +75,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS claim_receipts (id INTEGER PRIMARY KEY AUTOI
 db.exec(`DROP INDEX IF EXISTS idx_claim_receipts_number`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_claim_receipts_request ON claim_receipts(request_id)`);
 
-db.exec(`CREATE TABLE IF NOT EXISTS pickup_appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, office TEXT NOT NULL DEFAULT 'Registrar''s Office', date TEXT NOT NULL, time_slot TEXT NOT NULL, capacity INTEGER NOT NULL DEFAULT 1, booked_until TEXT, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`);
-
-db.exec(`CREATE INDEX IF NOT EXISTS idx_appointments_date ON pickup_appointments(date, time_slot)`);
+// Pickup appointments were never built (no route and no page used them), so the
+// table is gone. The drop for older databases is further down with the columns.
 
 db.exec(`CREATE TABLE IF NOT EXISTS representative_auths (id INTEGER PRIMARY KEY AUTOINCREMENT, student_no TEXT NOT NULL, representative_name TEXT NOT NULL, representative_id_number TEXT, document_authorization TEXT, id_authorization TEXT, status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, approved_at TEXT, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT)`);
 
@@ -174,9 +173,6 @@ const docColumns = db.prepare("PRAGMA table_info(documents)").all().map((c) => c
 if (!docColumns.includes("qr_token")) {
   db.exec("ALTER TABLE documents ADD COLUMN qr_token TEXT;");
 }
-if (!docColumns.includes("pickup_appointment_id")) {
-  db.exec("ALTER TABLE documents ADD COLUMN pickup_appointment_id INTEGER;");
-}
 if (!docColumns.includes("estimated_completion_date")) {
   db.exec("ALTER TABLE documents ADD COLUMN estimated_completion_date TEXT;");
 }
@@ -188,11 +184,23 @@ const uniformColumns = db.prepare("PRAGMA table_info(uniform_orders)").all().map
 if (!uniformColumns.includes("qr_token")) {
   db.exec("ALTER TABLE uniform_orders ADD COLUMN qr_token TEXT;");
 }
-if (!uniformColumns.includes("pickup_appointment_id")) {
-  db.exec("ALTER TABLE uniform_orders ADD COLUMN pickup_appointment_id INTEGER;");
-}
 if (!uniformColumns.includes("quantity")) {
   db.exec("ALTER TABLE uniform_orders ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1;");
+}
+
+// Phase 13: remove the unused pickup-appointment schema from databases made
+// before this change. If SQLite refuses to drop a column, the table is still
+// gone and only a harmless unused column remains.
+try {
+  db.exec("DROP TABLE IF EXISTS pickup_appointments");
+  for (const table of ["documents", "uniform_orders"]) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (columns.includes("pickup_appointment_id")) {
+      db.exec(`ALTER TABLE ${table} DROP COLUMN pickup_appointment_id`);
+    }
+  }
+} catch (error) {
+  console.warn(`[db] could not remove the pickup appointment schema: ${error.message}`);
 }
 
 // Seed initial document requirements if table is empty

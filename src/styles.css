@@ -6502,3 +6502,115 @@ body {
   border-radius: 999px;
   flex-shrink: 0;
 }
+
+/* ---------------------------------------------------------- */
+/* Bulk actions, pick-up pass and claim slip                   */
+/* ---------------------------------------------------------- */
+
+.checkbox-cell {
+  width: 38px;
+  padding-right: 0 !important;
+}
+
+.checkbox-cell input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.data-table tbody tr.is-selected {
+  background: var(--primary-soft);
+}
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.bulk-bar > span {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.pass-button {
+  margin-top: 10px;
+}
+
+.pass-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.pass-qr {
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.pass-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.pass-code {
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.scan-empty {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.scan-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .bulk-bar {
+    align-items: flex-start;
+  }
+
+  .bulk-bar .row-actions {
+    flex-wrap: wrap;
+  }
+
+  .pass-qr {
+    width: 180px;
+    height: 180px;
+  }
+
+  .toolbar .filter-row {
+    flex-wrap: wrap;
+  }
+}
