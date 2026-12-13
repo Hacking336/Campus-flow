@@ -4,16 +4,8 @@ import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { StatusBadge } from "../components/ui";
 import { useToast } from "../context/ToastContext";
+import { DOC_TYPE_LABELS, DOC_TYPES } from "../lib/format";
 import type { DocumentRecord, DocumentRequirement } from "../lib/types";
-
-const DOC_TYPE_LABELS: Record<string, string> = {
-  COR: "Certificate of Recommendation",
-  COG: "Certificate of Good Moral",
-  TOR: "Transcript of Records",
-  TCC: "Transcript of College Credit",
-  Certification: "Certification of Enrollment",
-  Other: "Other",
-};
 
 export function DocumentRequestPage() {
   const { user } = useAuth();
@@ -104,14 +96,11 @@ export function DocumentRequestPage() {
                 }}
               >
                 <option value="">Select document type</option>
-                <option value="COR">COR — Certificate of Recommendation</option>
-                <option value="COG">COG — Certificate of Good Moral</option>
-                <option value="TOR">TOR — Transcript of Records</option>
-                <option value="TCC">TCC — Transcript of College Credit</option>
-                <option value="Certification">
-                  Certification of Enrollment
-                </option>
-                <option value="Other">Other</option>
+                {DOC_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {value} — {DOC_TYPE_LABELS[value] ?? value}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -123,9 +112,9 @@ export function DocumentRequestPage() {
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <span style={{ width: "24px", fontSize: "12px" }}>{req.required === 1 ? "✓" : "✗"}</span>
                       <span>{req.requirement}</span>
-                      {req.required === 1 && !req.required ? (
+                      {req.required === 1 ? null : (
                         <span style={{ fontSize: "12px", color: "var(--muted-color)" }}>Optional</span>
-                      ) : null}
+                      )}
                     </div>
                   </div>
                 ))}

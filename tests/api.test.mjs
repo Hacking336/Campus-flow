@@ -566,6 +566,26 @@ test("bulk record import saves good lines and reports bad ones", async () => {
   assert.ok(list.body.documents.some((row) => row.remarks === "import test" && row.status === "ready"));
 });
 
+test("a pasted CSV without a header row uses the import columns, not the roster columns", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const documents = await api("/documents/import", {
+    method: "POST",
+    token: registrar,
+    body: { csv: "2024-00101,Good Moral,requested,2026-12-01,,bare document row" },
+  });
+  assert.equal(documents.status, 201, JSON.stringify(documents.body));
+  assert.equal(documents.body.created, 1, JSON.stringify(documents.body.errors));
+
+  const custodian = await login("custodian", "custodian123");
+  const uniforms = await api("/uniforms/import", {
+    method: "POST",
+    token: custodian,
+    body: { csv: "2024-00101,General,,,ordered,2026-12-01,bare uniform row" },
+  });
+  assert.equal(uniforms.status, 201, JSON.stringify(uniforms.body));
+  assert.equal(uniforms.body.created, 1, JSON.stringify(uniforms.body.errors));
+});
+
 test("a student names a representative and the slip shows the name", async () => {
   const student = await login("2024-00101", "Campus123");
   const registrar = await login("registrar", "registrar123");

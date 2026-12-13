@@ -29,7 +29,7 @@ interface AuthContextValue {
   user: User | null;
   student: Student | null;
   loading: boolean;
-  login: (identifier: string, password: string) => Promise<User>;
+  login: (identifier: string, password: string, remember?: boolean) => Promise<User>;
   register: (details: RegisterDetails) => Promise<User>;
   resetPassword: (details: ResetDetails) => Promise<void>;
   logout: () => Promise<void>;
@@ -79,12 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [clear, refresh]);
 
-  const login = useCallback(async (identifier: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string, remember = true) => {
     const payload = await api<AuthPayload>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     });
-    setToken(payload.token);
+    setToken(payload.token, remember);
     setUser(payload.user);
     setStudent(payload.student);
     return payload.user;

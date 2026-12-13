@@ -1739,7 +1739,13 @@ router.delete("/users/:id", requireRole("admin"), (req, res) => {
 /* CSV helper                                                          */
 /* ------------------------------------------------------------------ */
 
-function parseCsv(input) {
+const ROSTER_COLUMNS = ["student_no", "full_name", "program", "year_level", "section", "email"];
+const DOCUMENT_IMPORT_COLUMNS = ["student_no", "doc_type", "status", "date_requested", "date_ready", "remarks"];
+const UNIFORM_IMPORT_COLUMNS = ["student_no", "category", "item", "size", "status", "date_ordered", "remarks"];
+
+/* Rows without a header row are read in the order the import screen shows,
+   so a pasted table of bare rows still lands in the right columns. */
+function parseCsv(input, fallbackColumns = ROSTER_COLUMNS) {
   const rows = [];
   let row = [];
   let field = "";
@@ -1780,7 +1786,7 @@ function parseCsv(input) {
   const hasHeader = header.some((h) => ["student_no", "student_number"].includes(h));
   const columns = hasHeader
     ? header.map((h) => (h === "student_number" ? "student_no" : h))
-    : ["student_no", "full_name", "program", "year_level", "section", "email"];
+    : fallbackColumns;
   const dataRows = hasHeader ? rows.slice(1) : rows;
 
   return dataRows.map((cells) => {
@@ -2359,7 +2365,7 @@ router.delete("/representatives/:id", (req, res) => {
 router.post("/documents/import", requireRole("registrar", "admin"), (req, res) => {
   const csv = String(req.body?.csv ?? "");
   assert(csv.trim(), 400, "Paste CSV rows or choose a CSV file first.");
-  const rows = parseCsv(csv);
+  const rows = parseCsv(csv, DOCUMENT_IMPORT_COLUMNS);
   assert(rows.length > 0, 400, "No data rows were found.");
   assert(rows.length <= 500, 400, "Import at most 500 records at a time.");
 
@@ -2466,7 +2472,7 @@ router.post("/documents/import", requireRole("registrar", "admin"), (req, res) =
 router.post("/uniforms/import", requireRole("custodian", "admin"), (req, res) => {
   const csv = String(req.body?.csv ?? "");
   assert(csv.trim(), 400, "Paste CSV rows or choose a CSV file first.");
-  const rows = parseCsv(csv);
+  const rows = parseCsv(csv, UNIFORM_IMPORT_COLUMNS);
   assert(rows.length > 0, 400, "No data rows were found.");
   assert(rows.length <= 500, 400, "Import at most 500 records at a time.");
 

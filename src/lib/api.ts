@@ -9,15 +9,18 @@ export class ApiError extends Error {
 }
 
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string | null) {
+/* "Remember me" keeps the session after the browser closes (localStorage).
+   Without it the session ends with the tab (sessionStorage). */
+export function setToken(token: string | null, remember = true) {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
   if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
+    (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
     return;
   }
-  localStorage.removeItem(TOKEN_KEY);
   // Saved pages belong to the account that loaded them, so signing out (or an
   // expired session) drops them as well.
   for (let i = localStorage.length - 1; i >= 0; i -= 1) {
