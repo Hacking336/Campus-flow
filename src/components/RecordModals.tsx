@@ -1290,6 +1290,18 @@ export function StudentModal({
       setError("Please enter a real full name (first and last name; each part needs at least 2 letters and a vowel).");
       return;
     }
+    if (!program) {
+      setError("Please select a program.");
+      return;
+    }
+    if (!yearLevel) {
+      setError("Please select a year level.");
+      return;
+    }
+    if (!section.trim()) {
+      setError("Please enter a section.");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -1297,7 +1309,7 @@ export function StudentModal({
         full_name: trimmedName,
         program,
         year_level: yearLevel,
-        section,
+        section: section.trim(),
         email,
         create_account: allowAccount && createAccount,
         password: allowAccount && createAccount ? password || undefined : undefined,
@@ -1430,6 +1442,7 @@ export function StudentModal({
             id="student-program"
             value={program}
             onChange={(event) => setProgram(event.target.value)}
+            required
           >
             <option value="">Select a program</option>
             {["BS Accountancy", "BS Civil Engineering", "BS Education", "BS Information Technology", "BS Nursing"].map((value) => (
@@ -1442,8 +1455,8 @@ export function StudentModal({
 
         <div className="form-row form-row-3">
           <Field label="Year level" htmlFor="student-year">
-            <select id="student-year" value={yearLevel} onChange={(event) => setYearLevel(event.target.value)}>
-              <option value="">Not set</option>
+            <select id="student-year" value={yearLevel} onChange={(event) => setYearLevel(event.target.value)} required>
+              <option value="">Select a year level</option>
               {["1st Year", "2nd Year", "3rd Year", "4th Year"].map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -1457,6 +1470,7 @@ export function StudentModal({
               value={section}
               onChange={(event) => setSection(event.target.value)}
               placeholder="A"
+              required
             />
           </Field>
           <Field label="Email" htmlFor="student-email">
