@@ -1277,8 +1277,17 @@ export function StudentModal({
     event.preventDefault();
     setError(null);
     const trimmedName = fullName.trim();
-    if (!/^[A-Za-z][A-Za-z' -]*(?:\s+[A-Za-z][A-Za-z' -]*)+$/.test(trimmedName)) {
-      setError("Please enter a real full name (first and last name, letters only).");
+    const nameWords = trimmedName.split(/\s+/);
+    const nameOk =
+      nameWords.length >= 2 &&
+      nameWords.every(
+        (word) =>
+          /^[A-Za-z'-]+$/.test(word) &&
+          word.length >= 2 &&
+          /[aeiouAEIOU]/.test(word)
+      );
+    if (!nameOk) {
+      setError("Please enter a real full name (first and last name; each part needs at least 2 letters and a vowel).");
       return;
     }
     setSaving(true);
@@ -1409,8 +1418,8 @@ export function StudentModal({
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               placeholder="First name Middle name Last name"
-              pattern="^[A-Za-z][A-Za-z' -]*(?:\s+[A-Za-z][A-Za-z' -]*)+$"
-              title="Enter a real full name with at least a first and last name (letters only)."
+              pattern="^(?=[A-Za-z'-]{2,})[A-Za-z'-]*[aeiouAEIOU][A-Za-z'-]*(?:\s+(?=[A-Za-z'-]{2,})[A-Za-z'-]*[aeiouAEIOU][A-Za-z'-]*)+$"
+              title="Enter a real full name (first and last name; each part needs at least 2 letters and a vowel)."
               required
             />
           </Field>
