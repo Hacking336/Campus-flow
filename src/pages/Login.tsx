@@ -341,21 +341,31 @@ export function Login() {
                 <div className="form-row">
                   <label className="field">
                     <span className="field-label">Program</span>
-                    <input
+                    <select
                       value={program}
                       onChange={(event) => setProgram(event.target.value)}
-                      placeholder="e.g. BSIT"
-                      maxLength={80}
-                    />
+                    >
+                      <option value="">Select a program</option>
+                      {["BS Accountancy", "BS Civil Engineering", "BS Education", "BS Information Technology", "BS Nursing"].map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label className="field">
                     <span className="field-label">Year level</span>
-                    <input
+                    <select
                       value={yearLevel}
                       onChange={(event) => setYearLevel(event.target.value)}
-                      placeholder="e.g. 1st Year"
-                      maxLength={20}
-                    />
+                    >
+                      <option value="">Select year level</option>
+                      {["1st Year", "2nd Year", "3rd Year", "4th Year"].map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                 </div>
 
