@@ -87,7 +87,11 @@ export function StaffSettings() {
             <input id="school-year" value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)} />
           </Field>
           <Field label="Semester" htmlFor="semester">
-            <input id="semester" value={semester} onChange={(event) => setSemester(event.target.value)} />
+            <select id="semester" value={semester} onChange={(event) => setSemester(event.target.value)}>
+              <option value="">Select a semester</option>
+              <option value="1st Semester">1st Semester</option>
+              <option value="2nd Semester">2nd Semester</option>
+            </select>
           </Field>
           <Field label="Office hours" htmlFor="office-hours">
             <input id="office-hours" value={officeHours} onChange={(event) => setOfficeHours(event.target.value)} />
