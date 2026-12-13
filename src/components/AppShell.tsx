@@ -243,6 +243,16 @@ export function AppShell() {
           </nav>
         ) : null}
 
+        <a
+          className="nav-link side-docs"
+          href={`${import.meta.env.BASE_URL}CampusFlow-Documentation.md`}
+          download="CampusFlow-Documentation.md"
+          title="Download the user guide"
+        >
+          <Icon name="download" size={18} />
+          <span>Documentation</span>
+        </a>
+
         <div className="theme-switch" role="group" aria-label="Color theme">
           {(["light", "dark", "system"] as const).map((option) => (
             <button

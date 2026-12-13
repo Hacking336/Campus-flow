@@ -224,6 +224,9 @@ export function Landing() {
                 {link.label}
               </a>
             ))}
+            <a href={`${import.meta.env.BASE_URL}CampusFlow-Documentation.md`} download="CampusFlow-Documentation.md">
+              Documentation
+            </a>
           </nav>
           <div className="lp-socials" aria-hidden="true">
             <span className="lp-social">
