@@ -1276,11 +1276,16 @@ export function StudentModal({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    const trimmedName = fullName.trim();
+    if (!/^[A-Za-z][A-Za-z' -]*(?:\s+[A-Za-z][A-Za-z' -]*)+$/.test(trimmedName)) {
+      setError("Please enter a real full name (first and last name, letters only).");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
         student_no: studentNo.trim(),
-        full_name: fullName,
+        full_name: trimmedName,
         program,
         year_level: yearLevel,
         section,
@@ -1404,18 +1409,26 @@ export function StudentModal({
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               placeholder="First name Middle name Last name"
+              pattern="^[A-Za-z][A-Za-z' -]*(?:\s+[A-Za-z][A-Za-z' -]*)+$"
+              title="Enter a real full name with at least a first and last name (letters only)."
               required
             />
           </Field>
         </div>
 
         <Field label="Program" htmlFor="student-program">
-          <input
+          <select
             id="student-program"
             value={program}
             onChange={(event) => setProgram(event.target.value)}
-            placeholder="BS Information Technology"
-          />
+          >
+            <option value="">Select a program</option>
+            {["BS Accountancy", "BS Civil Engineering", "BS Education", "BS Information Technology", "BS Nursing"].map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
         </Field>
 
         <div className="form-row form-row-3">
