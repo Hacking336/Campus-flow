@@ -55,6 +55,21 @@ export function timeLabel(value?: string | null): string {
   return date.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
 }
 
+/** ISO date N days after `value`, used for the hold deadline. */
+export function addDays(value: string | null | undefined, days: number): string | null {
+  const date = parse(value);
+  if (!date) return null;
+  const next = new Date(date.getTime() + Math.max(0, days) * 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+}
+
+export function pickupUntil(value: string | null | undefined, days: number | string | undefined): string | null {
+  const count = Number(days);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return addDays(value, count);
+}
+
 export function todayInput(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");

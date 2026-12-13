@@ -1,0 +1,30 @@
+# Daily reminder about ready items nobody has collected.
+#
+# The job is safe to run twice: each ready record is reminded only once, and the
+# server marks the record after the notice. Add the same value to the Render
+# environment as REMINDER_KEY and to this repository as the secret REMINDER_KEY.
+name: Reminders
+
+on:
+  schedule:
+    # 01:00 UTC is 09:00 in Manila, before the counters open.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the API to send reminders
+        env:
+          REMINDER_KEY: ${{ secrets.REMINDER_KEY }}
+        run: |
+          if [ -z "$REMINDER_KEY" ]; then
+            echo "REMINDER_KEY is not set; skipping the reminder job."
+            exit 0
+          fi
+          curl -fsS --max-time 90 -X POST \
+            -H "Content-Type: application/json" \
+            -H "X-Reminder-Key: $REMINDER_KEY" \
+            -d '{}' \
+            https://campusflow-api-50l6.onrender.com/api/public/reminders/run

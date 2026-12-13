@@ -30,6 +30,7 @@ const staffNav: NavItem[] = [
   { to: "/staff/documents", label: "Document records", icon: "file", roles: ["registrar", "admin"] },
   { to: "/staff/uniforms", label: "Uniform orders", icon: "shirt", roles: ["custodian", "admin"] },
   { to: "/staff/inventory", label: "PE inventory", icon: "box", roles: ["custodian", "admin"] },
+  { to: "/staff/reports", label: "Reports", icon: "trendUp" },
 ];
 
 const staffUtilityNav: NavItem[] = [
@@ -52,6 +53,7 @@ const TITLES: Record<string, { title: string; subtitle?: string }> = {
   "/staff/accounts": { title: "Accounts", subtitle: "Staff logins and student account access" },
   "/staff/settings": { title: "Settings", subtitle: "School info, registration and pick-up notes" },
   "/staff/audit-log": { title: "Audit log", subtitle: "Recent activity across all desks and system changes" },
+  "/staff/reports": { title: "Reports", subtitle: "Queue speed, waiting items and daily release sheets" },
 };
 
 function titleFor(pathname: string) {
@@ -106,6 +108,7 @@ export function AppShell() {
     };
   }, [user, reloadNotif]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [query, setQuery] = useState("");
   const [notifOpen, setNotifOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -132,6 +135,19 @@ export function AppShell() {
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  // A weak signal is common at the counter. Say so instead of letting staff
+  // wonder why a save failed.
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
 
   // ⌘K / Ctrl+K jumps to the student search from any staff page. The top bar
   // search is hidden on small screens, so there it opens the Students page,
@@ -405,6 +421,12 @@ export function AppShell() {
         </header>
 
         <main className={`content ${location.pathname === "/staff" ? "content-dashboard" : ""}`}>
+          {!online ? (
+            <div className="offline-banner" role="status">
+              <Icon name="alert" size={16} />
+              <span>No network. Pages show the last saved data. New saves will fail until the signal returns.</span>
+            </div>
+          ) : null}
           <header className="page-heading">
             <h1>{meta.title}</h1>
             {meta.subtitle ? <p>{meta.subtitle}</p> : null}

@@ -19,6 +19,8 @@ import { StaffInventory } from "./pages/staff/Inventory";
 import { StaffAccounts } from "./pages/staff/Accounts";
 import { StaffSettings } from "./pages/staff/Settings";
 import { StaffAuditLog as AuditLog } from "./pages/staff/AuditLog";
+import { StaffReports } from "./pages/staff/Reports";
+import { StatusCheck } from "./pages/StatusCheck";
 import { NotificationsPage } from "./pages/Notifications";
 import { Icon } from "./components/Icon";
 
@@ -94,6 +96,8 @@ export default function App() {
             <Routes>
               <Route path="/" element={<LandingGate />} />
               <Route path="/login" element={<Login />} />
+              {/* The front-door check: no login, no app shell. */}
+              <Route path="/status" element={<StatusCheck />} />
               <Route
                 element={
                   <RequireAuth>
@@ -197,6 +201,14 @@ export default function App() {
                   element={
                     <RequireStaff roles={["registrar", "custodian", "admin"]}>
                       <AuditLog />
+                    </RequireStaff>
+                  }
+                />
+                <Route
+                  path="staff/reports"
+                  element={
+                    <RequireStaff>
+                      <StaffReports />
                     </RequireStaff>
                   }
                 />

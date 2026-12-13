@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../lib/useApi";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { api, ApiError } from "../lib/api";
 import type { DocStatus, OverviewResponse, PeItem, UniformStatus } from "../lib/types";
 import {
   dateLabel,
@@ -9,6 +11,7 @@ import {
   firstName,
   formatDate,
   greeting,
+  pickupUntil,
   STATUS_LABELS,
   timeLabel,
   todayLongLabel,
@@ -23,6 +26,7 @@ const PE_ITEM_LABELS: Record<PeItem, string> = { Pants: "P.E. Pants", Shirt: "P.
 
 export function StudentHome() {
   const { user } = useAuth();
+  const { notify } = useToast();
   const navigate = useNavigate();
   const { data, error, loading, reload } = useApi<OverviewResponse>("/me/overview");
   const [pass, setPass] = useState<{
@@ -30,7 +34,12 @@ export function StudentHome() {
     entityId: number;
     label: string;
     office: string;
+    until: string | null;
   } | null>(null);
+  const [repName, setRepName] = useState("");
+  const [repId, setRepId] = useState("");
+  const [repBusy, setRepBusy] = useState(false);
+  const [repError, setRepError] = useState<string | null>(null);
 
   if (loading && !data) return <Spinner label="Loading your pick-up summary" />;
   if (error) return <PageError message={error} onRetry={reload} />;
@@ -72,6 +81,42 @@ export function StudentHome() {
         remarks: uniform.remarks,
       })),
   ];
+
+  const representatives = data.representatives ?? [];
+  const windowDays = data.pickup_window_days;
+
+  async function addRepresentative(event: React.FormEvent) {
+    event.preventDefault();
+    setRepError(null);
+    setRepBusy(true);
+    try {
+      await api("/representatives", {
+        method: "POST",
+        body: JSON.stringify({ representative_name: repName, representative_id_number: repId }),
+      });
+      setRepName("");
+      setRepId("");
+      notify("Authorized person saved.");
+      reload();
+    } catch (error) {
+      setRepError(error instanceof ApiError ? error.message : "Could not save this person.");
+    } finally {
+      setRepBusy(false);
+    }
+  }
+
+  async function removeRepresentative(id: number) {
+    setRepBusy(true);
+    try {
+      await api(`/representatives/${id}`, { method: "DELETE" });
+      notify("Authorized person removed.");
+      reload();
+    } catch (error) {
+      setRepError(error instanceof ApiError ? error.message : "Could not remove this person.");
+    } finally {
+      setRepBusy(false);
+    }
+  }
 
   const totalClaimed =
     data.documents.filter((doc) => doc.status === "claimed").length +
@@ -175,13 +220,24 @@ export function StudentHome() {
                         <span>
                           <Icon name="idCard" size={13} /> Registrar's Office
                         </span>
+                        {pickupUntil(doc.date_ready, windowDays) ? (
+                          <span>
+                            <Icon name="clock" size={13} /> Collect by {formatDate(pickupUntil(doc.date_ready, windowDays))}
+                          </span>
+                        ) : null}
                       </div>
                       {doc.remarks ? <div className="remark-note">{doc.remarks}</div> : null}
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm pass-button"
                         onClick={() =>
-                          setPass({ entityType: "document", entityId: doc.id, label: doc.doc_type, office: "Registrar's Office" })
+                          setPass({
+                            entityType: "document",
+                            entityId: doc.id,
+                            label: doc.doc_type,
+                            office: "Registrar's Office",
+                            until: pickupUntil(doc.date_ready, windowDays),
+                          })
                         }
                       >
                         <Icon name="qr" size={15} /> Show pick-up pass
@@ -212,6 +268,11 @@ export function StudentHome() {
                         <span>
                           <Icon name="box" size={13} /> Property Office
                         </span>
+                        {pickupUntil(uniform.updated_at, windowDays) ? (
+                          <span>
+                            <Icon name="clock" size={13} /> Collect by {formatDate(pickupUntil(uniform.updated_at, windowDays))}
+                          </span>
+                        ) : null}
                       </div>
                       {uniform.remarks ? <div className="remark-note">{uniform.remarks}</div> : null}
                       <button
@@ -223,6 +284,7 @@ export function StudentHome() {
                             entityId: uniform.id,
                             label: uniformLabel(uniform.category, uniform.item),
                             office: "Property Office",
+                            until: pickupUntil(uniform.updated_at, windowDays),
                           })
                         }
                       >
@@ -321,6 +383,65 @@ export function StudentHome() {
             )}
           </section>
 
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2>Authorized person</h2>
+                <p>Someone else may collect your items for you.</p>
+              </div>
+              <span className="mini-icon">
+                <Icon name="users" size={16} />
+              </span>
+            </div>
+            {representatives.length === 0 ? (
+              <p className="muted small">
+                No one is on file. Add the person who will collect for you and the counter will see their name on the
+                claim slip.
+              </p>
+            ) : (
+              <ul className="info-list">
+                {representatives.map((person) => (
+                  <li key={person.id}>
+                    <Icon name="user" size={16} />
+                    <span>
+                      <strong>{person.representative_name}</strong>
+                      {person.representative_id_number ? ` · ID ${person.representative_id_number}` : ""}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        style={{ marginLeft: "8px" }}
+                        onClick={() => removeRepresentative(person.id)}
+                        disabled={repBusy}
+                      >
+                        Remove
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="form-stack rep-form" onSubmit={addRepresentative}>
+              <input
+                value={repName}
+                onChange={(event) => setRepName(event.target.value)}
+                placeholder="Full name"
+                aria-label="Representative full name"
+                maxLength={80}
+              />
+              <input
+                value={repId}
+                onChange={(event) => setRepId(event.target.value)}
+                placeholder="ID number (optional)"
+                aria-label="Representative ID number"
+                maxLength={60}
+              />
+              <button type="submit" className="btn btn-ghost btn-sm" disabled={repBusy || !repName.trim()}>
+                <Icon name="plus" size={15} /> Add person
+              </button>
+            </form>
+            {repError ? <p className="field-error">{repError}</p> : null}
+          </section>
+
           <section className="card card-tinted">
             <div className="card-head">
               <div>
@@ -364,6 +485,7 @@ export function StudentHome() {
           entityId={pass.entityId}
           label={pass.label}
           office={pass.office}
+          pickupUntil={pass.until}
           onClose={() => setPass(null)}
         />
       ) : null}

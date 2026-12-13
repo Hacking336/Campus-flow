@@ -30,6 +30,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS pe_inventory (item TEXT NOT NULL CHECK (item
 
 db.exec(`CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL, entity_id TEXT, detail TEXT, created_at TEXT NOT NULL)`);
 
+// Every status move is also stored here, so staff can undo a wrong click. The
+// audit row points at its undo row through activity_log.undo_id.
+db.exec(`CREATE TABLE IF NOT EXISTS status_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, entity_id TEXT NOT NULL, student_no TEXT NOT NULL, from_status TEXT NOT NULL, to_status TEXT NOT NULL, actor TEXT NOT NULL, undone_at TEXT, created_at TEXT NOT NULL)`);
+
+db.exec(`CREATE INDEX IF NOT EXISTS idx_status_changes_entity ON status_changes(entity, entity_id)`);
+
 // Phase 1: request timeline
 
 db.exec(`CREATE TABLE IF NOT EXISTS request_timeline (id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, entity_id TEXT NOT NULL, student_no TEXT NOT NULL, event_type TEXT NOT NULL, title TEXT NOT NULL, description TEXT, actor TEXT, created_at TEXT NOT NULL)`);
@@ -180,6 +186,19 @@ if (!docColumns.includes("estimated_completion_note")) {
   db.exec("ALTER TABLE documents ADD COLUMN estimated_completion_note TEXT;");
 }
 
+const activityColumns = db.prepare("PRAGMA table_info(activity_log)").all().map((c) => c.name);
+if (!activityColumns.includes("undo_id")) {
+  db.exec("ALTER TABLE activity_log ADD COLUMN undo_id INTEGER;");
+}
+
+// One reminder per ready record, so a daily job never mails the same student twice.
+for (const table of ["documents", "uniform_orders"]) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!columns.includes("reminder_sent_at")) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN reminder_sent_at TEXT;`);
+  }
+}
+
 const uniformColumns = db.prepare("PRAGMA table_info(uniform_orders)").all().map((c) => c.name);
 if (!uniformColumns.includes("qr_token")) {
   db.exec("ALTER TABLE uniform_orders ADD COLUMN qr_token TEXT;");
@@ -260,8 +279,27 @@ export function getSettings() {
   return out;
 }
 
-export function logActivity({ actor, action, entity, entityId = null, detail = null }) {
-  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(actor, action, entity, normalizeEntityId(entityId), detail, new Date().toISOString());
+export function logActivity({ actor, action, entity, entityId = null, detail = null, undoId = null }) {
+  db.prepare(`INSERT INTO activity_log (actor, action, entity, entity_id, detail, undo_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    actor,
+    action,
+    entity,
+    normalizeEntityId(entityId),
+    detail,
+    undoId,
+    new Date().toISOString()
+  );
+}
+
+/** Store one status move and return its row, so the audit entry can undo it. */
+export function recordStatusChange({ entity, entityId, studentNo, fromStatus, toStatus, actor }) {
+  const info = db
+    .prepare(
+      `INSERT INTO status_changes (entity, entity_id, student_no, from_status, to_status, actor, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(entity, normalizeEntityId(entityId), studentNo, fromStatus, toStatus, actor, new Date().toISOString());
+  return db.prepare("SELECT * FROM status_changes WHERE id = ?").get(info.lastInsertRowid);
 }
 
 /* ---------- Phase 1 CRUD helpers ---------- */

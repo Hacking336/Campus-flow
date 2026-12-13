@@ -12,6 +12,7 @@ import { CancelRecordModal, UniformItemsModal, UniformModal, UniformOrderModal }
 import { QrScanModal, type QrFound } from "../../components/QrScanModal";
 import { csvStamp, downloadCsv } from "../../lib/csv";
 import { printClaimSlip } from "../../lib/print";
+import { ImportRecordsModal } from "../../components/ImportRecordsModal";
 
 const STATUS_FILTERS = ["all", "ordered", "ready", "claimed", "cancelled"] as const;
 const CANCELLABLE = ["ordered", "ready"];
@@ -34,6 +35,7 @@ export function StaffUniforms() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -167,7 +169,16 @@ export function StaffUniforms() {
   const handleSlip = async (uniform: UniformOrder) => {
     try {
       const payload = await api<{
-        receipt: { receipt_number: string; released_to: string; released_by: string; released_at: string; item_description: string; office: string };
+        receipt: {
+          receipt_number: string;
+          released_to: string;
+          released_by: string;
+          released_at: string;
+          item_description: string;
+          office: string;
+          pickup_until: string | null;
+          representative: { name: string; id_number: string | null } | null;
+        };
       }>(`/receipts/uniform/${uniform.id}`);
       const opened = printClaimSlip({
         receiptNumber: payload.receipt.receipt_number,
@@ -177,6 +188,8 @@ export function StaffUniforms() {
         item: payload.receipt.item_description,
         office: payload.receipt.office,
         studentNo: uniform.student_no,
+        pickupUntil: payload.receipt.pickup_until,
+        representative: payload.receipt.representative,
       });
       if (!opened) notify("Allow pop-ups for this site to print the slip.", "error");
     } catch (error) {
@@ -229,6 +242,16 @@ export function StaffUniforms() {
               <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
                 <Icon name="plus" size={16} />
                 New order
+              </button>
+            ) : null}
+            {canManage ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setImportOpen(true)}
+                title="Paste a CSV of orders to add many at once"
+              >
+                <Icon name="upload" size={16} /> Import CSV
               </button>
             ) : null}
             <button type="button" className="btn btn-ghost" onClick={() => setScanOpen(true)}>
@@ -486,6 +509,14 @@ export function StaffUniforms() {
         <UniformOrderModal
           onClose={() => setShowNew(false)}
           onSaved={reload}
+        />
+      ) : null}
+
+      {importOpen ? (
+        <ImportRecordsModal
+          kind="uniforms"
+          onClose={() => setImportOpen(false)}
+          onImported={reload}
         />
       ) : null}
 

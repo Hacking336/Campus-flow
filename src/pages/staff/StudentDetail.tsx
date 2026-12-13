@@ -34,6 +34,7 @@ interface DetailResponse {
   documents: DocumentRecord[];
   uniforms: UniformOrder[];
   account: { has_account: number; username?: string; avatar?: string | null; created_at?: string };
+  representatives?: { id: number; representative_name: string; representative_id_number: string | null }[];
   can_manage: boolean;
   /** Which desk this record was scoped to: the registrar sees documents only, the Property Office uniforms only. */
   scope?: "documents" | "uniforms" | "all";
@@ -139,6 +140,12 @@ export function StudentDetail() {
                 <span>
                   <Icon name="info" size={14} />
                   {student.email}
+                </span>
+              ) : null}
+              {data.representatives && data.representatives.length > 0 ? (
+                <span>
+                  <Icon name="users" size={14} />
+                  {data.representatives.map((person) => person.representative_name).join(", ")} may collect
                 </span>
               ) : null}
               <span>

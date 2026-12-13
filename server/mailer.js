@@ -72,6 +72,25 @@ export function sendReadyNotice({ to, name, item, office, pickupNote }) {
   void sendMail({ to, subject: `Ready for pick-up: ${item}`, text });
 }
 
+/**
+ * Remind a student that an item is still waiting. Deduplicated by the job, so a
+ * student gets one reminder per item, not one per day.
+ */
+export function sendReminderNotice({ to, name, item, office, waitingDays, pickupNote }) {
+  if (!mailEnabled || !to) return;
+  const text = [
+    `Hello ${name || "student"},`,
+    "",
+    `Your ${item} has been ready for pick-up at the ${office} for ${waitingDays} day${waitingDays === 1 ? "" : "s"}.`,
+    pickupNote ? pickupNote : "Bring your school ID when you collect it.",
+    "",
+    "If you cannot collect it soon, contact the office so they can hold it for you.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  void sendMail({ to, subject: `Still waiting: ${item}`, text });
+}
+
 /** Small helper for a branded HTML body, if a caller ever needs one. */
 export function simpleHtml(text) {
   return `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.6">${escapeHtml(text).replace(/\n/g, "<br>")}</div>`;

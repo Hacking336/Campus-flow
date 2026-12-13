@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, jsonBody } from "../lib/api";
 import { qrCode } from "../lib/ui-qr";
+import { formatDate } from "../lib/format";
 import { Modal, Spinner } from "./ui";
 import { Icon } from "./Icon";
 
@@ -9,6 +10,7 @@ interface PickupPassModalProps {
   entityId: number;
   label: string;
   office: string;
+  pickupUntil?: string | null;
   onClose: () => void;
 }
 
@@ -23,7 +25,7 @@ interface Pass {
  * A student shows this at the counter. The code is a single-use pass for one
  * ready item, and it stops working after 24 hours.
  */
-export function PickupPassModal({ entityType, entityId, label, office, onClose }: PickupPassModalProps) {
+export function PickupPassModal({ entityType, entityId, label, office, pickupUntil, onClose }: PickupPassModalProps) {
   const [image, setImage] = useState<string | null>(null);
   const [pass, setPass] = useState<Pass | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +64,11 @@ export function PickupPassModal({ entityType, entityId, label, office, onClose }
             One use only. It expires {new Date(pass.expires_at).toLocaleString()}. Ask the staff to scan it before they
             hand over the item.
           </p>
+          {pickupUntil ? (
+            <p className="pass-until">
+              <Icon name="clock" size={14} /> Collect by {formatDate(pickupUntil)}. After that day, call the office first.
+            </p>
+          ) : null}
           <div className="pass-code" aria-label="Pass code">
             {pass.token}
           </div>

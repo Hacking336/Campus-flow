@@ -136,10 +136,20 @@ Custodian and admin can mark the tailoring desk open or closed with the **Accept
 - **Overview** — ready counters, today's claims, quick student search, ready queues, tailoring toggle, low-stock alert, recent activity.
 - **Students** — search by student number/name/program, ready and pending counts, account status; **Add student** and **Import list** (registrar and admin); tap any student to open their record.
 - **Student record** — everything for one student: documents, uniform records, account controls, and add/edit dialogs.
-- **Document records / Uniform orders** — filterable queues with a per-record progress strip, status chips, remarks, last-updater, and role-appropriate editing. Tick several rows to **Mark ready** or **Mark claimed** in one step, **Export CSV** downloads what is filtered, **Check pass** reads a student's QR code, and **Slip** prints the claim slip of a claimed record.
-- **PE inventory** — one panel per piece (P.E. Pants S–3XL, P.E. Shirt XS–3XL) with a card per size, ± controls, low-stock highlighting, and the tailoring toggle.
+- **Document records / Uniform orders** — filterable queues with a per-record progress strip, status chips, remarks, last-updater, and role-appropriate editing. Tick several rows to **Mark ready** or **Mark claimed** in one step, **Export CSV** downloads what is filtered, **Import CSV** adds many records from a pasted list, **Check pass** reads a student's QR code, and **Slip** prints the claim slip of a claimed record.
+- **Reports** — average days from request to ready and from ready to claimed, per document type and uniform type; the oldest ready items; and a printable **daily release sheet** for any day.
+- **Audit log** — every status change has an **Undo** button. Undo goes through the normal update path, so the timeline, student notice and P.E. stock stay correct. Only the newest change for a record can be undone.
+- **PE inventory** — one panel per piece (P.E. Pants S–3XL, P.E. Shirt XS–3XL) with a card per size, ± controls, low-stock highlighting, and the tailoring toggle. Each size also shows a 30-day claim rate and warns **Reorder** when stock covers 14 days or less.
 - **Accounts** — staff logins (create/edit/reset/remove) and student logins (reset/remove). Removing a login never deletes records.
-- **Settings** — school year, semester, office hours, pick-up reminder, default student password, self-registration toggle, tailoring availability.
+- **Settings** — school year, semester, office hours, pick-up reminder, hold window in days, first-reminder delay, default student password, self-registration toggle, tailoring availability.
+
+### Student helpers
+
+- **Authorized person** — a student can name the person who may collect an item for them, with an ID number. Staff see the name on the student record, and the printed claim slip lists it.
+- **Hold deadline** — every ready item shows “Collect by …”, calculated from the hold window in Settings. The same date appears on the pass, the claim slip and the release sheet.
+- **Front-door check** — `/status` needs no login. A student enters the student number and last name and sees only whether an item is ready, the office and the hold date. Lookups are rate limited and never return remarks or other records.
+- **Reminders** — a daily job (`.github/workflows/reminders.yml`) marks one reminder per ready item after the delay in Settings, as an in-app notice and an email when email is on.
+- **Weak signal** — the last loaded page is kept on the phone. When the network fails, the page shows saved data with an offline banner instead of an error screen.
 
 ![Staff overview](screenshots/staff-overview.png)
 
@@ -163,7 +173,11 @@ activity_log (actor, action, entity, entity_id, detail, created_at)
 qr_tokens (token_hash PK, entity_type, entity_id, student_no, expires_at, used_at, ...)
 claim_receipts (receipt_number UNIQUE, entity_type, entity_id, student_no, item_description,
                 office, released_to, released_by, released_at)
+status_changes (entity, entity_id, student_no, from_status, to_status, actor, undone_at)
+representative_auths (student_no, representative_name, representative_id_number, status)
 ```
+
+`documents` and `uniform_orders` also carry `reminder_sent_at`, so the daily reminder job never mails the same student twice for one item.
 
 Each desk only sees its own work: the registrar's overview, student records and activity feed show document requests, and the Property Office's show uniform orders and P.E. stock. Only the administrator sees both. This is enforced in the API (a registrar calling `/uniforms` gets 403, and student records return an empty uniform list for them), not just in the interface.
 
@@ -212,3 +226,6 @@ This is designed as a self-contained capstone/demo system running on one machine
 - Review data privacy rules for storing student records and profile photos (photos are currently stored as resized data URLs in SQLite).
 - Optional email notices are off unless `RESEND_API_KEY` (and `MAIL_FROM`) are set on the server. A ready item then emails the student's address on file. A failed send never blocks the staff save.
 - A GitHub Actions job pings `/api/health` every 10 minutes during office hours to keep the free Render instance awake.
+- The reminder job needs `REMINDER_KEY` in the Render environment and as a GitHub repository secret of the same name. Without the key the route stays closed.
+- API deploys can be automatic: add the Render deploy hook as the secret `RENDER_DEPLOY_HOOK_URL`. `.github/workflows/deploy-api.yml` then posts to it on every push to `main`, and does nothing while the secret is missing.
+- The move from SQLite to a managed Postgres database is planned, not done. `scripts/export-data.mjs` dumps the current data, and `PERSISTENCE.md` holds the plan.

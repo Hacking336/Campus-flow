@@ -13,8 +13,17 @@ export function getToken(): string | null {
 }
 
 export function setToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+    return;
+  }
+  localStorage.removeItem(TOKEN_KEY);
+  // Saved pages belong to the account that loaded them, so signing out (or an
+  // expired session) drops them as well.
+  for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith("campusflow.cache:")) localStorage.removeItem(key);
+  }
 }
 
 let unauthorizedHandler: (() => void) | null = null;

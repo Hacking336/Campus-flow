@@ -8,6 +8,8 @@ export interface ClaimSlipData {
   item: string;
   office: string;
   studentNo: string;
+  pickupUntil?: string | null;
+  representative?: { name: string; id_number?: string | null } | null;
 }
 
 function esc(value: string): string {
@@ -58,9 +60,11 @@ export function printClaimSlip(data: ClaimSlipData) {
     <table>
       <tr><th>Released to</th><td>${esc(data.releasedTo)}</td></tr>
       <tr><th>Student number</th><td>${esc(data.studentNo)}</td></tr>
+      ${data.representative ? `<tr><th>Authorized representative</th><td>${esc(data.representative.name)}${data.representative.id_number ? `<br><span class="muted">ID ${esc(data.representative.id_number)}</span>` : ""}</td></tr>` : ""}
       <tr><th>Item</th><td>${esc(data.item)}</td></tr>
       <tr><th>Released by</th><td>${esc(data.releasedBy)}</td></tr>
       <tr><th>Released at</th><td>${esc(new Date(data.releasedAt).toLocaleString())}</td></tr>
+      ${data.pickupUntil ? `<tr><th>Held until</th><td>${esc(data.pickupUntil)}</td></tr>` : ""}
     </table>
     <div class="sign">
       <div>Student / representative signature</div>
@@ -68,6 +72,54 @@ export function printClaimSlip(data: ClaimSlipData) {
     </div>
     <p class="foot">Keep this slip. It is the record that the item above was handed over.</p>
   </div>
+  <script>window.onload = function () { window.print(); };</script>
+</body></html>`);
+  win.document.close();
+  return true;
+}
+
+/** One printable sheet for a whole day of releases or of ready items. */
+export function printReleaseSheet({
+  title,
+  subtitle,
+  columns,
+  rows,
+}: {
+  title: string;
+  subtitle: string;
+  columns: string[];
+  rows: (string | number | null | undefined)[][];
+}) {
+  const win = window.open("", "_blank", "width=980,height=900");
+  if (!win) return false;
+  const head = columns.map((column) => `<th>${esc(column)}</th>`).join("");
+  const body =
+    rows.length === 0
+      ? `<tr><td colspan="${columns.length}" class="muted">No rows for this day.</td></tr>`
+      : rows
+          .map((row) => `<tr>${row.map((cell) => `<td>${esc(cell === null || cell === undefined ? "" : String(cell))}</td>`).join("")}</tr>`)
+          .join("");
+  win.document.write(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #18203a; margin: 28px; }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .muted { color: #6b7280; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e4e8f2; font-size: 12px; }
+  th { background: #f4f6fb; }
+  .sign { display: flex; gap: 40px; margin-top: 36px; }
+  .sign div { flex: 1; border-top: 1px solid #9aa4bd; padding-top: 6px; font-size: 11px; color: #6b7280; }
+  @media print { body { margin: 0; } }
+</style></head>
+<body>
+  <div class="muted">CampusFlow</div>
+  <h1>${esc(title)}</h1>
+  <div class="muted">${esc(subtitle)}</div>
+  <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
+  <p class="muted">${rows.length} row${rows.length === 1 ? "" : "s"}.</p>
+  <div class="sign"><div>Prepared by</div><div>Received by</div></div>
   <script>window.onload = function () { window.print(); };</script>
 </body></html>`);
   win.document.close();

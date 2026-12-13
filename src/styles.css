@@ -6614,3 +6614,135 @@ body {
     flex-wrap: wrap;
   }
 }
+
+/* ---------------------------------------------------------- */
+/* Offline notice, kiosk, forecasts and small helpers          */
+/* ---------------------------------------------------------- */
+
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pass-until {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rep-form {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.rep-form input {
+  flex: 1 1 140px;
+}
+
+.import-errors {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.size-forecast {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.size-forecast.is-low {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.kiosk-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--bg);
+}
+
+.kiosk-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 28px 24px;
+  box-shadow: var(--shadow-md);
+}
+
+.kiosk-card h1 {
+  font-size: 22px;
+  margin: 18px 0 6px;
+}
+
+.kiosk-card .brand {
+  margin-bottom: 4px;
+}
+
+.kiosk-result {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.kiosk-result h2 {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+
+.kiosk-ready {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.kiosk-ready li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kiosk-ready p {
+  margin: 2px 0 0;
+}
+
+.kiosk-foot {
+  margin-top: 18px;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .kiosk-card {
+    padding: 20px 16px;
+  }
+}

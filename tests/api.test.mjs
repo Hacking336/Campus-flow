@@ -500,6 +500,122 @@ test("claiming a request records one claim slip", async () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Efficiency features: undo, kiosk, import, reports                    */
+/* ------------------------------------------------------------------ */
+
+test("a wrong status change can be undone and P.E. stock returns", async () => {
+  const custodian = await login("custodian", "custodian123");
+  await setStock(custodian, "Pants", "L", 3);
+  const created = await createOrder(custodian, { category: "PE", item: "Pants", size: "L", status: "ready" });
+  const order = created.body.uniform;
+
+  const claimed = await api(`/uniforms/${order.id}`, { method: "PATCH", token: custodian, body: { status: "claimed" } });
+  assert.equal(claimed.status, 200);
+  assert.equal(await stock(custodian, "Pants", "L"), 2);
+
+  const activity = await api("/activity?limit=50", { token: custodian });
+  const change = activity.body.activity.find(
+    (entry) => entry.entity === "uniform" && entry.entity_id === String(order.id) && entry.undo_id && !entry.undo_undone_at
+  );
+  assert.ok(change, "the claim leaves an undoable audit row");
+
+  const undone = await api(`/undo/${change.undo_id}`, { method: "POST", token: custodian });
+  assert.equal(undone.status, 200, JSON.stringify(undone.body));
+  assert.equal(undone.body.status, "ready");
+  assert.equal(await stock(custodian, "Pants", "L"), 3, "undo puts the piece back on the shelf");
+
+  const again = await api(`/undo/${change.undo_id}`, { method: "POST", token: custodian });
+  assert.equal(again.status, 409, "the same change is undone once");
+});
+
+test("the public status check needs the student number and last name", async () => {
+  const ok = await api("/public/status/check", {
+    method: "POST",
+    body: { student_no: "2024-00101", last_name: "Reyes" },
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.student_no, "2024-00101");
+  assert.ok(Array.isArray(ok.body.ready));
+  assert.ok(typeof ok.body.first_name === "string" && ok.body.first_name.length > 0);
+  assert.equal(ok.body.remarks, undefined, "the check never returns remarks");
+
+  const wrong = await api("/public/status/check", {
+    method: "POST",
+    body: { student_no: "2024-00101", last_name: "Santos" },
+  });
+  assert.equal(wrong.status, 404);
+
+  const empty = await api("/public/status/check", { method: "POST", body: {} });
+  assert.equal(empty.status, 400);
+});
+
+test("bulk record import saves good lines and reports bad ones", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const csv = [
+    "student_no,doc_type,status,date_requested,date_ready,remarks",
+    "2024-00101,COG,ready,2026-11-01,2026-11-10,import test",
+    "2099-99999,COR,requested,2026-11-01,,",
+  ].join("\n");
+  const res = await api("/documents/import", { method: "POST", token: registrar, body: { csv } });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.equal(res.body.created, 1);
+  assert.equal(res.body.errors.length, 1);
+  assert.match(res.body.errors[0], /not on the roster/i);
+
+  const list = await api("/documents?q=2024-00101&limit=100", { token: registrar });
+  assert.ok(list.body.documents.some((row) => row.remarks === "import test" && row.status === "ready"));
+});
+
+test("a student names a representative and the slip shows the name", async () => {
+  const student = await login("2024-00101", "Campus123");
+  const registrar = await login("registrar", "registrar123");
+
+  const added = await api("/representatives", {
+    method: "POST",
+    token: student,
+    body: { representative_name: "Maria Clara Santos", representative_id_number: "ID-7788" },
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+
+  const mine = await api("/representatives", { token: student });
+  assert.equal(mine.status, 200);
+  assert.ok(mine.body.representatives.some((row) => row.representative_name === "Maria Clara Santos"));
+
+  const created = await api("/students/2024-00101/document-request", {
+    method: "POST",
+    token: registrar,
+    body: { doc_type: "COR", remarks: "representative slip check" },
+  });
+  const id = created.body.document.id;
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "claimed" } });
+  const slip = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(slip.status, 200);
+  assert.equal(slip.body.receipt.representative.name, "Maria Clara Santos");
+  assert.ok(slip.body.receipt.pickup_until, "the slip carries a hold deadline");
+});
+
+test("queue report and release sheet answer for each desk", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const custodian = await login("custodian", "custodian123");
+
+  const report = await api("/reports/queue", { token: registrar });
+  assert.equal(report.status, 200, JSON.stringify(report.body));
+  assert.ok(Array.isArray(report.body.documents.rows));
+  assert.deepEqual(report.body.uniforms.rows, [], "the registrar report is desk scoped");
+  assert.ok(report.body.window_days >= 1);
+
+  const others = await api("/reports/queue", { token: custodian });
+  assert.equal(others.status, 200);
+  assert.deepEqual(others.body.documents.rows, []);
+
+  const sheet = await api("/reports/release-sheet?mode=claimed", { token: registrar });
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  assert.ok(Array.isArray(sheet.body.rows));
+  for (const row of sheet.body.rows) assert.equal(row.kind, "document");
+});
+
+/* ------------------------------------------------------------------ */
 /* Contract + durability configuration                                  */
 /* ------------------------------------------------------------------ */
 

@@ -1,0 +1,26 @@
+# Deploy the API to Render whenever main changes.
+#
+# This needs one secret: RENDER_DEPLOY_HOOK_URL, from Render -> the
+# campusflow-api-50l6 service -> Settings -> Deploy Hook. Until the secret is
+# set the job prints a note and does nothing, so pushes stay safe.
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL is not set; skipping the API deploy."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"
+          echo "Render accepted the deploy."
