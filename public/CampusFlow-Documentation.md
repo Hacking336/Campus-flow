@@ -303,4 +303,188 @@ Override the API port with `PORT=…`.
 
 ---
 
+## 10. Data structures used
+
+CampusFlow keeps its data in a SQLite database. The tables below are the
+main data structures. Each one has a clear job.
+
+### Core tables
+
+| Table | Job |
+| --- | --- |
+| `students` | One row per enrolled student. Primary key is `student_no`. Holds name, program, year level, section, email. |
+| `users` | Login accounts. Links to `students.student_no` for students. Stores role, password hash, avatar. |
+| `sessions` | Active sign-in tokens. Stores a SHA-256 hash of the token, the user, and the expiry time. |
+| `settings` | Key/value pairs for school year, semester, office hours, hold window, reminders, and toggles. |
+
+### Record tables
+
+| Table | Job |
+| --- | --- |
+| `documents` | One row per document request. Tracks type, status, dates, remarks, who encoded and updated it. |
+| `uniform_orders` | One row per uniform order. Tracks category, item, size, quantity, status, tailoring status, dates. |
+| `pe_inventory` | Stock counts. Primary key is `(item, size)` where item is Pants or Shirt. Quantity must be 0 or more. |
+
+### Support tables
+
+| Table | Job |
+| --- | --- |
+| `activity_log` | Audit trail of actions. Can point to an undo row through `undo_id`. |
+| `status_changes` | One row per status move. Used to undo the newest change for a record. |
+| `request_timeline` | History of events for one request (created, moved, claimed). |
+| `notifications` | In-app notices for a user. Marked read by `read_at`. |
+| `document_requirements` | Checklist items per document type. |
+| `file_uploads` | Files attached to a document requirement. |
+| `qr_tokens` | Pick-up pass tokens. Stores a hash, expiry, and used time. One use only. |
+| `claim_receipts` | One row per claimed item. Holds the receipt number and release details. |
+| `representative_auths` | Authorized persons who may collect for a student. |
+
+### In-memory structures
+
+| Structure | Where | Job |
+| --- | --- | --- |
+| `Map` named `attempts` | Server, `auth.js` | Counts failed sign-in tries per (identifier, IP). Used for throttling. |
+| `Map` named `hits` | Server, `public.js` | Counts front-door status checks per IP. Used for rate limiting. |
+| `Map` named `docGroups` / `uniformGroups` | Client, `reportFallback.ts` | Groups records by type or category while building reports. |
+
+### Client-side storage
+
+| Store | Job |
+| --- | --- |
+| `localStorage` | Keeps the sign-in token when "Remember me" is ticked. Also keeps the last loaded page for offline use. |
+| `sessionStorage` | Keeps the sign-in token for the current tab only. |
+
+Every record is linked to `students.student_no`, never to a display name. This
+keeps records correct even when a student number is corrected.
+
+---
+
+## 11. Algorithms used
+
+### Authentication
+
+- **Password hashing.** `scrypt` with a random 16-byte salt. The stored value
+  is `scrypt$salt$hash`. Verification uses a timing-safe compare.
+- **Session token.** A random 32-byte (256-bit) token. Only its SHA-256 hash is
+  stored. Tokens expire after 7 days.
+- **Sign-in throttle.** Up to 8 failed tries per (identifier, IP) in 10
+  minutes. After that, the user must wait.
+
+### Access control
+
+- **Role check.** Each route declares which roles may use it. The server
+  checks the role on every request, not just in the interface.
+- **Desk scoping.** Registrar sees documents. Custodian sees uniforms. Admin sees
+  both. Enforced in the API.
+- **Student scoping.** A student reads only their own records.
+
+### Records and stock
+
+- **Status flow.** Documents: Requested → Processing → Ready → Claimed (or
+  Cancelled). Uniforms: Ordered → Ready → Claimed (or Cancelled).
+- **Hold deadline.** Ready date plus the hold window in days. Shown on the pass,
+  slip, and release sheet.
+- **PE stock accounting.** Claiming a P.E. order deducts one piece from that
+  piece and size. Moving it back out of Claimed restores one piece. A Pants claim
+  never touches Shirt stock.
+- **Undo.** Only the newest status change for a record can be undone. Undo goes
+  through the normal update path, so stock, timeline, and notices stay correct.
+
+### Reminders
+
+- **Daily job.** Finds ready items whose ready date is older than the delay in
+  Settings. Sends one in-app notice and one email per item. Stamps
+  `reminder_sent_at` so the same item is never reminded twice.
+
+### Pick-up pass
+
+- **QR token.** A random token is hashed and stored with an expiry of 24 hours.
+  Scanning marks it used. A used or expired token is rejected.
+
+### Reports
+
+- **Grouping.** Records are grouped by document type or uniform category.
+- **Averages.** Mean days from request to ready, and from ready to claimed,
+  rounded to one decimal place.
+- **Oldest ready.** Ready items sorted by days waiting, top 10 shown.
+- **Release sheet.** Filters claimed or ready items by the chosen day.
+
+### Validation
+
+- **Name check.** `looksLikeRealName` rejects placeholder text, keyboard runs,
+  repeated letters, and names with no vowels. It allows particles, suffixes,
+  hyphens, and middle initials.
+- **CSV import.** If a pasted list has no header row, the import columns are
+  used. Rows without `student_no` or `full_name` are skipped and reported.
+
+### Image crop
+
+- **Cover scale.** The image is scaled to cover a square frame at zoom 1.
+- **Clamp offset.** Panning cannot show empty space; offsets are clamped to the
+  image bounds.
+- **Export.** The cropped image is drawn to a 320×320 canvas and saved as JPEG.
+
+### Durable storage (optional)
+
+- **Restore.** On boot, the newest mirror is downloaded twice with a short
+  delay, so a late flush from the old container still wins.
+- **Checkpoint.** After a write, the database is checkpointed with `VACUUM INTO`
+  and uploaded after a short debounce. A pending flag ensures the newest state
+  is uploaded.
+- **Safety.** An empty database is never uploaded, so seeds cannot replace real
+  records.
+
+### Offline cache
+
+- **Read cache.** Every successful read is saved in `localStorage`. A failed
+  read falls back to the saved copy and shows a "saved data" banner.
+
+---
+
+## 12. Tools and libraries used
+
+### Runtime and language
+
+- **Node.js 22.5+** — runs the API. Required for `node:sqlite`.
+- **TypeScript 5.8** — types for the front end.
+- **JavaScript (ES modules)** — server code.
+
+### Front end
+
+- **React 18** — user interface.
+- **React Router 6** — page routing.
+- **Vite 5** — dev server and build tool.
+- **qrcode** — generates pick-up pass QR codes.
+- **Canvas API** — crops profile photos.
+- **localStorage / sessionStorage** — token and cache storage.
+
+### Back end
+
+- **Express 4** — HTTP API and routing.
+- **cors** — cross-origin requests for the hosted front end.
+- **node:sqlite** — built-in SQLite driver. No native addon needed.
+- **node:crypto** — scrypt, random bytes, SHA-256.
+- **fetch** — calls the Resend email API.
+
+### Storage and email
+
+- **SQLite** — single file database (`data/campusflow.db`). Runs in WAL mode.
+- **Supabase Storage** (optional) — mirrors the database and uploads for durable
+  hosting on Render's free plan.
+- **Resend** (optional) — sends ready and reminder emails via its REST API.
+
+### Build and test
+
+- **npm scripts** — dev, build, start, typecheck, seed, test.
+- **node:test** — runs the test files in `tests/`.
+- **concurrently** — runs API and Vite together in dev.
+
+### Deployment and operations
+
+- **GitHub Pages** — hosts the front end.
+- **Render** — hosts the API.
+- **GitHub Actions** — keep-alive ping, daily reminders, and API deploy hook.
+
+---
+
 *End of documentation.*
