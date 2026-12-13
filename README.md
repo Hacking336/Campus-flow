@@ -227,5 +227,5 @@ This is designed as a self-contained capstone/demo system running on one machine
 - Optional email notices are off unless `RESEND_API_KEY` (and `MAIL_FROM`) are set on the server. A ready item then emails the student's address on file. A failed send never blocks the staff save.
 - A GitHub Actions job pings `/api/health` every 10 minutes during office hours to keep the free Render instance awake.
 - The reminder job needs `REMINDER_KEY` in the Render environment and as a GitHub repository secret of the same name. Without the key the route stays closed.
-- API deploys can be automatic: add the Render deploy hook as the secret `RENDER_DEPLOY_HOOK_URL`. `.github/workflows/deploy-api.yml` then posts to it on every push to `main`, and does nothing while the secret is missing.
+- API deploys can be automatic: add the Render deploy hook as the secret `RENDER_DEPLOY_HOOK_URL`. `.github/workflows/deploy-api.yml` then posts to it on every push to `main`, and does nothing while the secret is missing. Without the secret, open the service in Render and use **Manual Deploy → Deploy latest commit**; the new API routes stay missing until that deploy runs.
 - The move from SQLite to a managed Postgres database is planned, not done. `scripts/export-data.mjs` dumps the current data, and `PERSISTENCE.md` holds the plan.
