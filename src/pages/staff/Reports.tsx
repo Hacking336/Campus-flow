@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApi } from "../../lib/useApi";
+import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { api, ApiError } from "../../lib/api";
 import type { QueueReport, ReleaseSheetRow } from "../../lib/types";
@@ -7,6 +8,7 @@ import { dateLabel, formatDate, todayInput } from "../../lib/format";
 import { EmptyState, Field, PageError, Spinner, StatCard } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { printReleaseSheet } from "../../lib/print";
+import { isMissingRouteError, loadFallbackReport, loadFallbackSheet } from "../../lib/reportFallback";
 
 function days(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${value}d`;
@@ -14,14 +16,39 @@ function days(value: number | null | undefined) {
 
 export function StaffReports() {
   const { notify } = useToast();
-  const { data, error, loading, reload } = useApi<QueueReport>("/reports/queue");
+  const { user } = useAuth();
+  const { data: apiData, error, loading, reload } = useApi<QueueReport>("/reports/queue");
   const [sheetDate, setSheetDate] = useState(todayInput());
   const [sheetMode, setSheetMode] = useState<"claimed" | "ready">("claimed");
   const [printing, setPrinting] = useState(false);
+  const [fallback, setFallback] = useState<QueueReport | null>(null);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
 
-  if (loading && !data) return <Spinner label="Loading the queue report" />;
-  if (error) return <PageError message={error} onRetry={reload} />;
-  if (!data) return null;
+  // A server from before the report routes answers "API route not found". The
+  // page then counts the records itself, so Reports still opens.
+  useEffect(() => {
+    if (!error || !user || !isMissingRouteError(error)) return undefined;
+    let cancelled = false;
+    loadFallbackReport(user.role)
+      .then((report) => {
+        if (!cancelled) setFallback(report);
+      })
+      .catch(() => {
+        if (!cancelled) setFallbackFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [error, user]);
+
+  const data = apiData ?? fallback;
+
+  if (!data) {
+    if (loading || (error && !fallbackFailed)) {
+      return <Spinner label={error ? "Counting your records" : "Loading the queue report"} />;
+    }
+    return <PageError message={error ?? "Could not load the report."} onRetry={reload} />;
+  }
 
   const canDocs = data.scope !== "uniforms";
   const canUniforms = data.scope !== "documents";
@@ -30,9 +57,15 @@ export function StaffReports() {
   async function printSheet() {
     setPrinting(true);
     try {
-      const payload = await api<{ rows: ReleaseSheetRow[] }>(
-        `/reports/release-sheet?mode=${sheetMode}&date=${encodeURIComponent(sheetDate)}`
-      );
+      let payload: { rows: ReleaseSheetRow[] };
+      try {
+        payload = await api<{ rows: ReleaseSheetRow[] }>(
+          `/reports/release-sheet?mode=${sheetMode}&date=${encodeURIComponent(sheetDate)}`
+        );
+      } catch (err) {
+        if (!isMissingRouteError(err)) throw err;
+        payload = { rows: await loadFallbackSheet(user?.role ?? "admin", sheetMode, sheetDate) };
+      }
       const opened = printReleaseSheet({
         title: sheetMode === "claimed" ? "Daily release sheet" : "Ready items sheet",
         subtitle: `${formatDate(sheetDate)} · ${payload.rows.length} record${payload.rows.length === 1 ? "" : "s"}`,
@@ -88,6 +121,12 @@ export function StaffReports() {
           hint="set in Settings"
         />
       </section>
+
+      {!apiData ? (
+        <p className="muted small">
+          This server does not have the report route yet. The page counted your records itself for these numbers.
+        </p>
+      ) : null}
 
       {canDocs ? (
         <section className="card">
