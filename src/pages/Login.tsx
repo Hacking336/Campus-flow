@@ -8,7 +8,6 @@ import campusBg from "../assets/campus-neon.png";
 import type { Role } from "../lib/types";
 
 interface PublicConfig {
-  allow_student_registration: boolean;
   school_year?: string;
   semester?: string;
 }
@@ -21,20 +20,11 @@ const FEATURES: { icon: string; title: string; description: string }[] = [
 ];
 
 export function Login() {
-  const { user, loading, login, register } = useAuth();
+  const { user, loading, login } = useAuth();
   const navigate = useNavigate();
   const { data: config } = useApi<PublicConfig>("/public/config");
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [studentNo, setStudentNo] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [program, setProgram] = useState("");
-  const [yearLevel, setYearLevel] = useState("");
-  const [section, setSection] = useState("");
-  const [email, setEmail] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,51 +48,6 @@ export function Login() {
     } finally {
       setSubmitting(false);
     }
-  }
-
-  async function handleRegister(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-    if (newPassword.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const created = await register({
-        student_no: studentNo.trim(),
-        password: newPassword,
-        full_name: fullName.trim(),
-        program: program.trim() || undefined,
-        year_level: yearLevel.trim() || undefined,
-        section: section.trim() || undefined,
-        email: email.trim() || undefined,
-      });
-      goHome(created.role);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to create your account. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function switchMode(next: "login" | "register") {
-    setMode(next);
-    setError(null);
-    setIdentifier("");
-    setPassword("");
-    setStudentNo("");
-    setFullName("");
-    setProgram("");
-    setYearLevel("");
-    setSection("");
-    setEmail("");
-    setNewPassword("");
-    setConfirmPassword("");
   }
 
   const termBadge = `${config?.school_year ?? "2026–2027"} • ${config?.semester ?? "1st Semester"}`;
@@ -164,25 +109,18 @@ export function Login() {
             <button
               type="button"
               className="login-back"
-              onClick={() => (mode === "login" ? navigate("/") : switchMode("login"))}
+              onClick={() => navigate("/")}
             >
               <Icon name="arrowLeft" size={16} />
-              <span>{mode === "login" ? "Back to home" : "Back to sign in"}</span>
+              <span>Back to home</span>
             </button>
 
             <div className="login-heading">
-              <h2>
-                {mode === "login" ? "Sign in to your account" : "Create your student account"}
-              </h2>
-              <p>
-                {mode === "login"
-                  ? "Use your student number or staff username"
-                  : "Verify your student number to start tracking your records."}
-              </p>
+              <h2>Sign in to your account</h2>
+              <p>Use your student number or staff username</p>
             </div>
 
-            {mode === "login" ? (
-              <form onSubmit={handleLogin} className="form-stack">
+            <form onSubmit={handleLogin} className="form-stack">
                 <label className="field">
                   <span className="field-label">Student number or username</span>
                   <div className="input-with-icon">
@@ -244,160 +182,17 @@ export function Login() {
                   {!submitting ? <Icon name="chevronRight" size={17} /> : null}
                 </button>
 
-                {config?.allow_student_registration ? (
-                  <p className="switch-hint">
-                    New student?{" "}
-                    <button type="button" className="link-btn" onClick={() => switchMode("register")}>
-                      Create an account
-                    </button>
-                  </p>
-                ) : null}
-              </form>
-            ) : (
-              <form onSubmit={handleRegister} className="form-stack">
-                <label className="field">
-                  <span className="field-label">Student number</span>
-                  <div className="input-with-icon">
-                    <Icon name="idCard" size={17} />
-                    <input
-                      value={studentNo}
-                      onChange={(event) => setStudentNo(event.target.value)}
-                      placeholder="e.g. 2024-00101"
-                      autoComplete="username"
-                      autoFocus
-                      required
-                    />
-                  </div>
-                  <span className="field-hint">It must match the enrolled students list of the Registrar.</span>
-                </label>
+            </form>
 
-                <label className="field">
-                  <span className="field-label">Full name</span>
-                  <div className="input-with-icon">
-                    <Icon name="user" size={17} />
-                    <input
-                      value={fullName}
-                      onChange={(event) => setFullName(event.target.value)}
-                      placeholder="First name, middle name, last name"
-                      autoComplete="name"
-                      required
-                    />
-                  </div>
-                  <span className="field-hint">It must match the name on your enrollment record.</span>
-                </label>
-
-                <div className="form-row">
-                  <label className="field">
-                    <span className="field-label">Program</span>
-                    <input
-                      value={program}
-                      onChange={(event) => setProgram(event.target.value)}
-                      placeholder="e.g. BSIT"
-                      maxLength={80}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Year level</span>
-                    <input
-                      value={yearLevel}
-                      onChange={(event) => setYearLevel(event.target.value)}
-                      placeholder="e.g. 1st Year"
-                      maxLength={20}
-                    />
-                  </label>
-                </div>
-
-                <div className="form-row">
-                  <label className="field">
-                    <span className="field-label">Section</span>
-                    <input
-                      value={section}
-                      onChange={(event) => setSection(event.target.value)}
-                      placeholder="e.g. A"
-                      maxLength={20}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Email (optional)</span>
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="name@school.edu"
-                      autoComplete="email"
-                      maxLength={120}
-                    />
-                  </label>
-                </div>
-
-                <label className="field">
-                  <span className="field-label">Create a password</span>
-                  <div className="input-with-icon">
-                    <Icon name="lock" size={17} />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={newPassword}
-                      onChange={(event) => setNewPassword(event.target.value)}
-                      placeholder="At least 6 characters"
-                      autoComplete="new-password"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="input-action"
-                      onClick={() => setShowPassword((value) => !value)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showPassword ? "eyeOff" : "eye"} size={17} />
-                    </button>
-                  </div>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Confirm password</span>
-                  <div className="input-with-icon">
-                    <Icon name="lock" size={17} />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={confirmPassword}
-                      onChange={(event) => setConfirmPassword(event.target.value)}
-                      placeholder="Re-type your password"
-                      autoComplete="new-password"
-                      required
-                    />
-                  </div>
-                </label>
-
-                {error ? (
-                  <div className="alert alert-error" role="alert">
-                    <Icon name="alert" size={17} />
-                    <span>{error}</span>
-                  </div>
-                ) : null}
-
-                <button type="submit" className="btn btn-primary btn-lg btn-block login-submit" disabled={submitting}>
-                  {submitting ? "Creating account…" : "Create account"}
-                </button>
-                <p className="switch-hint">
-                  Already have an account?{" "}
-                  <button type="button" className="link-btn" onClick={() => switchMode("login")}>
-                    Sign in
-                  </button>
-                </p>
-              </form>
-            )}
-
-            {mode === "login" ? (
-              <div className="login-help-box">
-                <span className="login-help-icon">
-                  <Icon name="info" size={14} />
-                </span>
-                <div className="login-help-copy">
-                  <strong>Need an account?</strong>
-                  <span>Students verify their student number. Staff accounts are set up by the office.</span>
-                </div>
+            <div className="login-help-box">
+              <span className="login-help-icon">
+                <Icon name="info" size={14} />
+              </span>
+              <div className="login-help-copy">
+                <strong>Need an account?</strong>
+                <span>Accounts are created by the Registrar or the admin office. Ask them for your sign-in details.</span>
               </div>
-            ) : null}
+            </div>
 
           </div>
 
@@ -411,7 +206,7 @@ export function Login() {
             <span className="login-footer-sep">|</span>
             <span><Icon name="clock" size={12} /> Always Available</span>
           </div>
-          <p className="login-footnote">CampusFlow · Capstone prototype · Data stays on this device.</p>
+          <p className="login-footnote">CampusFlow · Capstone prototype · Records are stored in the campus database.</p>
         </footer>
       </div>
     </div>

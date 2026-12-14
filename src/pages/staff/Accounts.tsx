@@ -190,9 +190,9 @@ export function StaffAccounts() {
         <div>
           <strong>How students get accounts</strong>
           <p>
-            Recommended: import the registrar's list from <strong>Students</strong> with “Create logins” enabled. Each
-            student receives the default password and can change it after signing in. Alternatively, students may
-            self-register using a student number that is already on the roster — this can be turned off in Settings.
+            Accounts are created by staff only. Import the registrar's list from <strong>Students</strong> with
+            “Create logins” enabled, or create one login at a time from a student record. Each student receives the
+            default password and can change it after signing in.
           </p>
         </div>
       </div>

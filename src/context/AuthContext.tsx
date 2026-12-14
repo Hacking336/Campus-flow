@@ -3,16 +3,6 @@ import type { ReactNode } from "react";
 import { api, getToken, onUnauthorized, setToken } from "../lib/api";
 import type { Student, User } from "../lib/types";
 
-export interface RegisterDetails {
-  student_no: string;
-  password: string;
-  full_name: string;
-  program?: string;
-  year_level?: string;
-  section?: string;
-  email?: string;
-}
-
 interface AuthPayload {
   token: string;
   user: User;
@@ -24,7 +14,6 @@ interface AuthContextValue {
   student: Student | null;
   loading: boolean;
   login: (identifier: string, password: string) => Promise<User>;
-  register: (details: RegisterDetails) => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   applyProfile: (payload: { user: User; student: Student | null }) => void;
@@ -83,17 +72,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return payload.user;
   }, []);
 
-  const register = useCallback(async (details: RegisterDetails) => {
-    const payload = await api<AuthPayload>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(details),
-    });
-    setToken(payload.token);
-    setUser(payload.user);
-    setStudent(payload.student);
-    return payload.user;
-  }, []);
-
   const logout = useCallback(async () => {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -110,7 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       student,
       loading,
       login,
-      register,
       logout,
       refresh,
       applyProfile: ({ user: nextUser, student: nextStudent }) => {
@@ -119,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       applyToken: (nextToken: string) => setToken(nextToken),
     }),
-    [user, student, loading, login, register, logout, refresh]
+    [user, student, loading, login, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1308,13 +1308,13 @@ router.get("/settings", (req, res) => {
 });
 
 router.patch("/settings", requireRole("admin"), (req, res) => {
-  const allowed = ["school_year", "semester", "tailoring_open", "allow_student_registration", "default_student_password", "pickup_note", "office_hours"];
+  const allowed = ["school_year", "semester", "tailoring_open", "default_student_password", "pickup_note", "office_hours"];
   const updates = [];
   for (const key of allowed) {
     if (req.body?.[key] === undefined) continue;
     const value = String(req.body[key]).trim();
     if (key === "default_student_password") assert(value.length >= 6, 400, "Default password must be at least 6 characters.");
-    if (key === "tailoring_open" || key === "allow_student_registration") {
+    if (key === "tailoring_open") {
       assert(["0", "1", "true", "false"].includes(value), 400, "Toggle values must be true or false.");
       setSetting(key, value === "1" || value === "true" ? "1" : "0");
     } else {

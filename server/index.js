@@ -33,7 +33,6 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, time: new Date().toIS
 app.get("/api/public/config", (_req, res) => {
   const settings = getSettings();
   res.json({
-    allow_student_registration: settings.allow_student_registration === "1",
     school_year: settings.school_year,
     semester: settings.semester,
   });

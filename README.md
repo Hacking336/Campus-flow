@@ -55,7 +55,7 @@ Opening `index.html` from disk now shows a short launcher page that explains thi
 | Property custodian | `custodian` | `custodian123` |
 | Administrator | `admin` | `admin123` |
 
-The sign-in screen also has one-click demo account buttons. Student accounts exist for six seeded students; the rest of the roster is intentionally left without logins so you can try self-registration and bulk import.
+Student accounts exist for six seeded students; the rest of the roster is intentionally left without logins so you can try bulk import and single-account creation.
 
 ## What each role can do
 
@@ -80,9 +80,7 @@ The sign-in screen also has one-click demo account buttons. Student accounts exi
 
 **Primary onboarding: staff import.** The registrar (or admin) adds students one at a time with **Students → Add student**, or imports the registrar's student list (CSV paste or file) with **Students → Import list**. Optionally tick *Create logins*: every new student without an account receives the **default student password** (`Campus123` by default). Students then change their password from **Profile**.
 
-**Secondary onboarding: verified self-registration.** A student can create an account only if their student number already exists on the roster. The account inherits the official name and program from the roster, and the record link is always the student number. This can be switched off in **Settings → Student accounts**.
-
-This avoids students inventing a student number while keeping the admin's workload low. Password resets are available per student from the student record or the Accounts page.
+Students cannot create their own accounts: the sign-in page has no registration form, and the API has no register route. Staff create every login, so a student number can never be claimed by the wrong person. Password resets are available per student from the student record or the Accounts page.
 
 A student number is never locked once saved: **Edit info** on a student record lets the registrar replace it with the ID the registrar's office actually uses. The change moves the student's documents, uniform orders and student login (username plus link) to the new number in one transaction, so old and new never coexist.
 
@@ -150,7 +148,7 @@ Custodian and admin can mark the tailoring desk open or closed with the **Accept
 - **Document records / Uniform orders** — filterable queues with a per-record progress strip, status chips, remarks, last-updater, and role-appropriate editing.
 - **PE inventory** — one panel per piece (P.E. Pants S–3XL, P.E. Shirt XS–3XL) with a card per size, ± controls, low-stock highlighting, and the tailoring toggle.
 - **Accounts** — staff logins (create/edit/reset/remove) and student logins (reset/remove). Removing a login never deletes records.
-- **Settings** — school year, semester, office hours, pick-up reminder, default student password, self-registration toggle, tailoring availability.
+- **Settings** — school year, semester, office hours, pick-up reminder, default student password, tailoring availability.
 
 ![Staff overview](screenshots/staff-overview.png)
 
