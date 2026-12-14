@@ -2,7 +2,7 @@
 
 A campus pick-up tracker for **student documents** and **uniforms**. Students see exactly what is ready before travelling to school; registrar and property staff encode records and update statuses from one dashboard.
 
-Built with React + TypeScript (Vite) on the front end, Express on the back end, and SQLite (Node's built-in `node:sqlite`) for storage. No external services, no cloud account — everything stays on the machine running it.
+Built with React + TypeScript (Vite) on the front end, Express on the back end, and PostgreSQL for storage. Every record — students, accounts, documents, uniform orders, P.E. stock, settings — is read from and written to the database.
 
 ![Student home](screenshots/student-home.png)
 
@@ -14,7 +14,21 @@ Built with React + TypeScript (Vite) on the front end, Express on the back end, 
 
 That starts the API (`http://localhost:4318`) and the Vite dev server (`http://localhost:4317`). Open **http://localhost:4317**.
 
-The launcher uses the project-local Node runtime in `.tools/` when present, otherwise `node` from your PATH (Node **22.5+** is required for `node:sqlite`). The database is created and seeded automatically at `data/campusflow.db`.
+The launcher uses the project-local Node runtime in `.tools/` when present, otherwise `node` from your PATH (Node **22.5+**).
+
+### Database
+
+CampusFlow needs PostgreSQL. Set the connection string before you start:
+
+```bash
+DATABASE_URL=postgresql://user:password@host:5432/campusflow npm run dev
+```
+
+Tables are created automatically on boot, and demo records are seeded when the `students` table is empty. For a local database without installing PostgreSQL, start the bundled server first:
+
+```bash
+npm run db:local   # prints the DATABASE_URL to use
+```
 
 Production-style run (builds the front end and serves everything from the API port):
 
@@ -186,12 +200,12 @@ Override the API port with `PORT=…`; Vite's proxy target is configured in `vit
 ## Project layout
 
 ```
-server/            Express API, SQLite schema, seed data, auth
+server/            Express API, PostgreSQL schema, seed data, auth
 src/pages/         Student pages and staff workspace
 src/components/    App shell, UI primitives, record dialogs
 src/context/       Auth, theme and toast providers
 src/lib/           API client, types, formatting, image helper
-data/              Local SQLite database (ignored by git)
+data/              Uploaded files (ignored by git)
 scripts/           Dev launcher and demo-data reset
 ```
 
@@ -200,7 +214,7 @@ scripts/           Dev launcher and demo-data reset
 This is designed as a self-contained capstone/demo system running on one machine. Before using it in production:
 
 - Put it behind HTTPS and a reverse proxy, and change all demo passwords.
-- Replace the local SQLite file with a managed database or a scheduled backup routine.
+- Point `DATABASE_URL` at a managed PostgreSQL instance with backups (the API creates and seeds its tables on boot).
 - Add institutional single sign-on if the campus already has it.
 - Remove or gate the demo account shortcuts on the sign-in screen.
-- Review data privacy rules for storing student records and profile photos (photos are currently stored as resized data URLs in SQLite).
+- Review data privacy rules for storing student records and profile photos (photos are currently stored as resized data URLs in the database).

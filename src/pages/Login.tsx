@@ -21,11 +21,10 @@ const FEATURES: { icon: string; title: string; description: string }[] = [
 ];
 
 export function Login() {
-  const { user, loading, login, register, resetPassword } = useAuth();
+  const { user, loading, login, register } = useAuth();
   const navigate = useNavigate();
   const { data: config } = useApi<PublicConfig>("/public/config");
-  const [mode, setMode] = useState<"login" | "register" | "reset">("login");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [studentNo, setStudentNo] = useState("");
@@ -50,7 +49,6 @@ export function Login() {
   async function handleLogin(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
-    setNotice(null);
     setSubmitting(true);
     try {
       const signedIn = await login(identifier.trim(), password);
@@ -92,43 +90,9 @@ export function Login() {
     }
   }
 
-  async function handleReset(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-    if (newPassword.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await resetPassword({
-        student_no: studentNo.trim(),
-        full_name: fullName.trim(),
-        password: newPassword,
-      });
-      setIdentifier(studentNo.trim());
-      setStudentNo("");
-      setFullName("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPassword("");
-      setMode("login");
-      setNotice(`Password updated for ${studentNo.trim()}. Sign in with your new password.`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to reset your password. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function switchMode(next: "login" | "register" | "reset") {
+  function switchMode(next: "login" | "register") {
     setMode(next);
     setError(null);
-    setNotice(null);
     setIdentifier("");
     setPassword("");
     setStudentNo("");
@@ -208,27 +172,14 @@ export function Login() {
 
             <div className="login-heading">
               <h2>
-                {mode === "login"
-                  ? "Sign in to your account"
-                  : mode === "register"
-                    ? "Create your student account"
-                    : "Reset your password"}
+                {mode === "login" ? "Sign in to your account" : "Create your student account"}
               </h2>
               <p>
                 {mode === "login"
                   ? "Use your student number or staff username"
-                  : mode === "register"
-                    ? "Verify your student number to start tracking your records."
-                    : "Confirm your student number and name, then choose a new password."}
+                  : "Verify your student number to start tracking your records."}
               </p>
             </div>
-
-            {notice && mode === "login" ? (
-              <div className="alert alert-success" role="status">
-                <Icon name="check" size={17} />
-                <span>{notice}</span>
-              </div>
-            ) : null}
 
             {mode === "login" ? (
               <form onSubmit={handleLogin} className="form-stack">
@@ -286,9 +237,6 @@ export function Login() {
                     />
                     <span>Remember me</span>
                   </label>
-                  <button type="button" className="link-btn" onClick={() => switchMode("reset")}>
-                    Forgot password?
-                  </button>
                 </div>
 
                 <button type="submit" className="btn btn-primary btn-lg btn-block login-submit" disabled={submitting}>
@@ -305,7 +253,7 @@ export function Login() {
                   </p>
                 ) : null}
               </form>
-            ) : mode === "register" ? (
+            ) : (
               <form onSubmit={handleRegister} className="form-stack">
                 <label className="field">
                   <span className="field-label">Student number</span>
@@ -436,96 +384,6 @@ export function Login() {
                     Sign in
                   </button>
                 </p>
-              </form>
-            ) : (
-              <form onSubmit={handleReset} className="form-stack">
-                <label className="field">
-                  <span className="field-label">Student number</span>
-                  <div className="input-with-icon">
-                    <Icon name="idCard" size={17} />
-                    <input
-                      value={studentNo}
-                      onChange={(event) => setStudentNo(event.target.value)}
-                      placeholder="e.g. 2024-00101"
-                      autoComplete="username"
-                      autoFocus
-                      required
-                    />
-                  </div>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Full name</span>
-                  <div className="input-with-icon">
-                    <Icon name="user" size={17} />
-                    <input
-                      value={fullName}
-                      onChange={(event) => setFullName(event.target.value)}
-                      placeholder="First name, middle name, last name"
-                      autoComplete="name"
-                      required
-                    />
-                  </div>
-                  <span className="field-hint">It must match the name on your enrollment record.</span>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">New password</span>
-                  <div className="input-with-icon">
-                    <Icon name="lock" size={17} />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={newPassword}
-                      onChange={(event) => setNewPassword(event.target.value)}
-                      placeholder="At least 6 characters"
-                      autoComplete="new-password"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="input-action"
-                      onClick={() => setShowPassword((value) => !value)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showPassword ? "eyeOff" : "eye"} size={17} />
-                    </button>
-                  </div>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">Confirm new password</span>
-                  <div className="input-with-icon">
-                    <Icon name="lock" size={17} />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={confirmPassword}
-                      onChange={(event) => setConfirmPassword(event.target.value)}
-                      placeholder="Re-type your new password"
-                      autoComplete="new-password"
-                      required
-                    />
-                  </div>
-                </label>
-
-                {error ? (
-                  <div className="alert alert-error" role="alert">
-                    <Icon name="alert" size={17} />
-                    <span>{error}</span>
-                  </div>
-                ) : null}
-
-                <button type="submit" className="btn btn-primary btn-lg btn-block login-submit" disabled={submitting}>
-                  {submitting ? "Saving…" : "Set new password"}
-                  {!submitting ? <Icon name="chevronRight" size={17} /> : null}
-                </button>
-
-                <p className="switch-hint">
-                  Remembered it?{" "}
-                  <button type="button" className="link-btn" onClick={() => switchMode("login")}>
-                    Sign in
-                  </button>
-                </p>
-                <p className="switch-hint">Staff accounts ask the admin office to reset the password.</p>
               </form>
             )}
 

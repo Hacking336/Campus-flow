@@ -11,3 +11,4 @@ data/*.db-wal
 backups/
 data/uploads/
 data/snapshots/
+.pgdata/

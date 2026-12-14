@@ -12,10 +12,10 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 
-# SQLite database + uploads live here. Render's free plan has no persistent
-# disk, so server/durable.js restores this file from Supabase Storage before the
-# API opens it and re-uploads a checkpoint after every write.
-RUN mkdir -p /app/data/uploads /app/data/snapshots
+# Records live in PostgreSQL (DATABASE_URL). This folder only holds uploaded
+# files; on hosts with an ephemeral disk they are also mirrored to Supabase
+# Storage by server/durable.js.
+RUN mkdir -p /app/data/uploads
 
 EXPOSE 4318
 

@@ -1,28 +1,30 @@
 /**
- * Phase 12 — entity_id normalisation and duplicate-index checks.
+ * Phase 12 — entity_id normalisation and index checks.
  *
- * Runs against a throwaway database file so the working copy under data/ is
+ * Runs against a throwaway PostgreSQL database, so the working database is
  * never touched.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { resetTestDatabase, testDatabaseUrl } from "./helpers/pg.mjs";
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "campusflow-entity-"));
-process.env.DB_FILE = path.join(tmpDir, "campusflow.db");
+const databaseUrl = testDatabaseUrl("campusflow_test_entity");
+process.env.DATABASE_URL = databaseUrl;
 process.env.DB_MIRROR_DISABLED = "1";
 
 let db;
+let query;
 let normalizeEntityId;
 let logTimelineEvent;
 let getTimelineEvents;
 let normalizeLegacyEntityIds;
 
 before(async () => {
+  await resetTestDatabase(databaseUrl);
   const mod = await import("../server/db.js");
+  const pgMod = await import("../server/pg.js");
   db = mod.db;
+  query = pgMod.query;
   normalizeEntityId = mod.normalizeEntityId;
   logTimelineEvent = mod.logTimelineEvent;
   getTimelineEvents = mod.getTimelineEvents;
@@ -31,7 +33,6 @@ before(async () => {
 
 after(() => {
   db?.close();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 test("normalizeEntityId returns one canonical form per id", () => {
@@ -111,28 +112,19 @@ test("non-numeric entity ids keep working end to end", () => {
   assert.equal(getTimelineEvents({ entity: "inventory", entityId: "Pants M" }).length, 1);
 });
 
-test("duplicate indexes are gone and the unique index serves the lookup", () => {
-  const indexes = db
-    .prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'index'")
-    .all();
-  const names = indexes.map((row) => row.name);
-  assert.ok(!names.includes("idx_qr_tokens_hash"), "idx_qr_tokens_hash should be dropped");
-  assert.ok(!names.includes("idx_claim_receipts_number"), "idx_claim_receipts_number should be dropped");
-  assert.ok(names.includes("sqlite_autoindex_qr_tokens_1"), "the UNIQUE index on token_hash must remain");
-  assert.ok(names.includes("sqlite_autoindex_claim_receipts_1"), "the UNIQUE index on receipt_number must remain");
-  // Neither query loses its index.
-  const qrPlan = db
-    .prepare("EXPLAIN QUERY PLAN SELECT id FROM qr_tokens WHERE token_hash = ?")
-    .all("abc")
-    .map((row) => row.detail)
-    .join(" | ");
-  assert.match(qrPlan, /sqlite_autoindex_qr_tokens_1/);
-  const receiptPlan = db
-    .prepare("EXPLAIN QUERY PLAN SELECT id FROM claim_receipts WHERE receipt_number = ?")
-    .all("R-1")
-    .map((row) => row.detail)
-    .join(" | ");
-  assert.match(receiptPlan, /sqlite_autoindex_claim_receipts_1/);
+test("token and receipt lookups keep their unique indexes", async () => {
+  const rows = query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'").rows;
+  const byName = new Map(rows.map((row) => [row.indexname, row.indexdef]));
+  assert.ok(!byName.has("idx_qr_tokens_hash"), "idx_qr_tokens_hash should not exist");
+  assert.ok(!byName.has("idx_claim_receipts_number"), "idx_claim_receipts_number should not exist");
+  assert.match(
+    [...byName.values()].find((def) => /UNIQUE/i.test(def) && /token_hash/i.test(def)) || "",
+    /unique/i
+  );
+  assert.match(
+    [...byName.values()].find((def) => /UNIQUE/i.test(def) && /receipt_number/i.test(def)) || "",
+    /unique/i
+  );
 });
 
 test("initialisation is idempotent", () => {
