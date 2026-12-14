@@ -112,7 +112,10 @@ export async function persistUpload(storedName, buffer, mimeType) {
   ensureDirs();
   fs.writeFileSync(local, buffer);
   if (!durabilityEnabled) {
-    throw new Error("durable file storage is not configured, so this upload would not survive a restart.");
+    // Local mode (a laptop with no bucket configured): the file stays in the
+    // project's data/uploads folder, which is all a single machine needs.
+    warn(`saved ${storedName} on this machine only (no bucket configured)`);
+    return local;
   }
   await uploadObject(`${UPLOAD_OBJECT_PREFIX}${storedName}`, buffer, mimeType || "application/octet-stream");
   return local;

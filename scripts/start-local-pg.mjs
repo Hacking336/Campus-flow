@@ -1,38 +1,23 @@
 /**
- * Start a throwaway PostgreSQL server for local development and tests.
+ * Start CampusFlow's local PostgreSQL server and keep it running.
  *
- * It downloads a PostgreSQL binary on first use (embedded-postgres) and keeps
- * its data in .pgdata/. Nothing else in the project needs to change: set
- * DATABASE_URL in the shell, for example
+ *   node scripts/start-local-pg.mjs
  *
- *   node scripts/start-local-pg.mjs &   # listens on 127.0.0.1:55432
- *   export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres
- *   npm run dev
+ * Then start the app with the printed DATABASE_URL. `npm run dev` starts this
+ * server by itself when DATABASE_URL is not set.
  */
-import EmbeddedPostgres from "embedded-postgres";
-import path from "node:path";
+import { LOCAL_PG_URL, startLocalDatabase } from "./local-db.mjs";
 
-const dataDir = path.resolve(".pgdata");
-const port = Number(process.env.PG_LOCAL_PORT || 55432);
+const { instance } = await startLocalDatabase();
+console.log(`Local PostgreSQL ready. DATABASE_URL=${LOCAL_PG_URL}`);
 
-const pg = new EmbeddedPostgres({
-  databaseDir: dataDir,
-  user: "postgres",
-  password: "postgres",
-  port,
-  persistent: true,
-});
-
-await pg.initialise();
-await pg.start();
-await pg.createDatabase("campusflow").catch(() => {
-  /* already there */
-});
-console.log(`Local PostgreSQL ready on 127.0.0.1:${port} (database: campusflow)`);
-console.log(`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:${port}/campusflow`);
+if (!instance) {
+  // Another process already owns the port; nothing to stop here.
+  process.exit(0);
+}
 
 const stop = async () => {
-  await pg.stop().catch(() => {});
+  await instance.stop().catch(() => {});
   process.exit(0);
 };
 process.on("SIGINT", stop);

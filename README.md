@@ -24,11 +24,24 @@ CampusFlow needs PostgreSQL. Set the connection string before you start:
 DATABASE_URL=postgresql://user:password@host:5432/campusflow npm run dev
 ```
 
-Tables are created automatically on boot, and demo records are seeded when the `students` table is empty. For a local database without installing PostgreSQL, start the bundled server first:
+Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
+
+### Running with no internet
+
+`npm run dev` and `./start.sh` start a PostgreSQL server from the project itself when `DATABASE_URL` is not set. Nothing leaves the computer: the database file is in `.pgdata/`, and uploaded files are in `data/uploads/`. The packaged PostgreSQL binary is unpacked on the first start, so install the dependencies once while the machine is online; after that the app runs fully offline.
 
 ```bash
-npm run db:local   # prints the DATABASE_URL to use
+./start.sh          # local database + API + app on http://localhost:3000
+./start.sh --prod   # build once, then serve everything on http://localhost:4318
 ```
+
+To use a database you already have instead, set it before you start:
+
+```bash
+DATABASE_URL=postgresql://user:password@127.0.0.1:5432/campusflow ./start.sh
+```
+
+`npm run db:local` starts only the local database and prints its `DATABASE_URL`.
 
 Production-style run (builds the front end and serves everything from the API port):
 
