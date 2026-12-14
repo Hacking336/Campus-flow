@@ -6,6 +6,7 @@ cd /d "%~dp0"
 
 set "API_PORT=4318"
 set "WEB_PORT=3000"
+set "DB_PORT=55432"
 
 echo ============================================================
 echo   CAMPUSFLOW - Stopping local development servers
@@ -16,9 +17,10 @@ set "FOUND=0"
 
 call :stop_port %WEB_PORT% "Frontend"
 call :stop_port %API_PORT% "Backend"
+call :stop_port %DB_PORT% "Database"
 
 if "%FOUND%"=="0" (
-  echo [SKIP] Nothing was listening on ports %WEB_PORT% or %API_PORT%
+  echo [SKIP] Nothing was listening on ports %WEB_PORT%, %API_PORT% or %DB_PORT%
 ) else (
   echo.
   echo [OK] CampusFlow local servers stopped

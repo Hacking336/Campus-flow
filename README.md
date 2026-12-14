@@ -26,6 +26,36 @@ DATABASE_URL=postgresql://user:password@host:5432/campusflow npm run dev
 
 Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
 
+### VS Code extension for the live database
+
+- **PostgreSQL** by Microsoft — id `ms-ossdata.vscode-pgsql`
+- Optional: **SQLTools** (`mtxr.sqltools`) with **SQLTools PostgreSQL/Cockroach Driver** (`mtxr.sqltools-driver-pg`)
+
+`start.bat` installs the Microsoft extension for you when VS Code is on your PATH.
+
+### Connection values
+
+The app prints the live connection string when it starts. Use these values:
+
+| Run mode | Host | Port | User | Password | Database |
+| --- | --- | --- | --- | --- | --- |
+| Local, no `DATABASE_URL` (`.pgdata/`) | `127.0.0.1` | `55432` | `postgres` | `postgres` | `campusflow` |
+| Your own `DATABASE_URL` | from the URL | from the URL | from the URL | from the URL | from the URL |
+
+Full local string:
+
+```
+postgresql://postgres:postgres@127.0.0.1:55432/campusflow
+```
+
+Start the local database first with `./start.sh`, `start.bat` or `npm run db:local`. The extension shows no tables while the database is stopped.
+
+If the database is on another computer or a hosted service, use the host, port, user and password from its dashboard instead.
+
+`DATABASE_URL` may contain a password. Do not put it in a file that you commit.
+
+Other tools that also work: **pgAdmin**, **DBeaver**, or the `psql` command line.
+
 ### Running with no internet
 
 `npm run dev` and `./start.sh` start a PostgreSQL server from the project itself when `DATABASE_URL` is not set. Nothing leaves the computer: the database file is in `.pgdata/`, and uploaded files are in `data/uploads/`. The packaged PostgreSQL binary is unpacked on the first start, so install the dependencies once while the machine is online; after that the app runs fully offline.
@@ -218,6 +248,7 @@ Passwords use `scrypt` with per-user salts. Sessions are stored as SHA-256 hashe
 | Command | Purpose |
 | --- | --- |
 | `./start.sh` | Install if needed, then run API + Vite dev server |
+| `start.bat` (Windows) | Install if needed, start the local database, install the VS Code database extension, run API + front end |
 | `Start CampusFlow.command` | macOS: double-click to start the server and open the app |
 | `./start.sh --prod` | Build and serve the app from the API server |
 | `npm run dev` | Same dev setup via npm (requires Node on PATH) |
@@ -228,6 +259,7 @@ Passwords use `scrypt` with per-user salts. Sessions are stored as SHA-256 hashe
 
 ### Ports
 
+- `55432` — local PostgreSQL (only when `DATABASE_URL` is not set)
 - `4317` — Vite dev server (proxies `/api` to 4318)
 - `4318` — Express API and, when `dist/` exists, the built app
 
