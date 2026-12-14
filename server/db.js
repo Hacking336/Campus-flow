@@ -45,6 +45,22 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+-- Every profile photo ever uploaded, one row per upload. The newest row per
+-- user is marked is_current = 1; older rows are kept as history.
+CREATE TABLE IF NOT EXISTS profile_pictures (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  student_no TEXT REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  image_data TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  uploaded_by TEXT,
+  is_current INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_pictures_user ON profile_pictures(user_id);
+CREATE INDEX IF NOT EXISTS idx_profile_pictures_student ON profile_pictures(student_no);
+
 CREATE TABLE IF NOT EXISTS documents (
   id SERIAL PRIMARY KEY,
   student_no TEXT NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -342,6 +358,46 @@ if (!reqCount) {
 /* Settings and helpers                                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Store one uploaded profile photo in `profile_pictures` and make it the
+ * current one. Every upload is kept, so a student's photo history is not lost
+ * when the picture is replaced. The picture itself is a data URL
+ * ("data:image/png;base64,...").
+ */
+export function saveProfilePicture({ userId, studentNo = null, dataUrl, uploadedBy = null }) {
+  const match = /^data:(image\/[a-z+]+);base64,(.+)$/i.exec(String(dataUrl || ""));
+  if (!match) return null;
+  const [, mimeType, base64] = match;
+  const now = new Date().toISOString();
+  return transaction(() => {
+    db.prepare("UPDATE profile_pictures SET is_current = 0 WHERE user_id = ?").run(userId);
+    const info = db
+      .prepare(
+        `INSERT INTO profile_pictures (user_id, student_no, image_data, mime_type, size_bytes, uploaded_by, is_current, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+      )
+      .run(
+        userId,
+        studentNo,
+        dataUrl,
+        mimeType.toLowerCase(),
+        Math.round((base64.length * 3) / 4),
+        uploadedBy,
+        now
+      );
+    return Number(info.lastInsertRowid);
+  });
+}
+
+/** Keep history but stop pointing at a photo that was removed. */
+export function clearCurrentProfilePicture(userId) {
+  db.prepare("UPDATE profile_pictures SET is_current = 0 WHERE user_id = ? AND is_current = 1").run(userId);
+}
+
+export function getProfilePictureCount(studentNo) {
+  return db.prepare("SELECT COUNT(*) AS n FROM profile_pictures WHERE student_no = ?").get(studentNo).n;
+}
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
   return row ? row.value : fallback;
@@ -449,6 +505,26 @@ export function uploadFile({ studentNo, documentId, requirementId, originalName,
     uploadedBy,
     new Date().toISOString()
   );
+}
+
+/*
+ * Photos saved before `profile_pictures` existed only live in users.avatar.
+ * Copy each one in once so every student has a row in the picture table.
+ */
+{
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.student_no, u.avatar FROM users u
+        WHERE u.avatar IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM profile_pictures p WHERE p.user_id = u.id)`
+    )
+    .all();
+  let copied = 0;
+  for (const row of rows) {
+    if (saveProfilePicture({ userId: row.id, studentNo: row.student_no, dataUrl: row.avatar, uploadedBy: "System" }))
+      copied += 1;
+  }
+  if (copied > 0) console.log(`[db] copied ${copied} existing profile photo(s) into profile_pictures`);
 }
 
 /* P.E. stock starts empty; every size gets one row so the counters can move. */

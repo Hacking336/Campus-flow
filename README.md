@@ -159,6 +159,9 @@ students (student_no PK, full_name, program, year_level, section, email, timesta
 users (username, role, password_hash, avatar, student_no FK, timestamps)
 sessions (token_hash, user_id, expires_at)
 
+profile_pictures (user_id FK, student_no FK, image_data, mime_type,
+                  size_bytes, uploaded_by, is_current, created_at)
+
 documents (student_no FK, doc_type, status, date_requested, date_ready,
            remarks, encoded_by, updated_by, timestamps)
 
@@ -172,6 +175,8 @@ activity_log (actor, action, entity, entity_id, detail, created_at)
 ```
 
 Each desk only sees its own work: the registrar's overview, student records and activity feed show document requests, and the Property Office's show uniform orders and P.E. stock. Only the administrator sees both. This is enforced in the API (a registrar calling `/uniforms` gets 403, and student records return an empty uniform list for them), not just in the interface.
+
+Every uploaded profile picture is a row in `profile_pictures`, stored with the student number so each student has their own pictures. A new upload becomes the current one (`is_current = 1`) and the older rows stay as history. Removing a photo keeps the history and clears the current flag. Photos saved before this table existed are copied in on the first start.
 
 Passwords use `scrypt` with per-user salts. Sessions are stored as SHA-256 hashes of random 256-bit tokens and expire after 7 days. Sign-in attempts are throttled. Students can only read their own records; staff reads are limited to signed-in staff; mutations are role-gated on the server, not just hidden in the UI.
 

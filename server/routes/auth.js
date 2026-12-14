@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, logActivity } from "../db.js";
+import { clearCurrentProfilePicture, db, logActivity, saveProfilePicture } from "../db.js";
 import { hashPassword, hashToken, newSessionToken, verifyPassword } from "../security.js";
 import {
   ApiError,
@@ -85,6 +85,7 @@ router.patch("/profile", (req, res) => {
   const email = text(req.body?.email, 120);
   if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
 
+  const previousAvatar = req.user.avatar ?? null;
   let avatar = req.user.avatar;
   if (req.body?.avatar === null) avatar = null;
   else if (typeof req.body?.avatar === "string" && req.body.avatar.length) {
@@ -101,6 +102,19 @@ router.patch("/profile", (req, res) => {
   db.prepare(
     "UPDATE users SET full_name = ?, email = ?, avatar = ?, updated_at = ? WHERE id = ?"
   ).run(fullName, email, avatar, now, req.user.id);
+
+  // Every upload is kept in profile_pictures; the newest one is the current
+  // photo. Removing the photo keeps the history but marks nothing current.
+  if (avatar && avatar !== previousAvatar) {
+    saveProfilePicture({
+      userId: req.user.id,
+      studentNo: req.user.student_no ?? null,
+      dataUrl: avatar,
+      uploadedBy: fullName,
+    });
+  } else if (!avatar && previousAvatar) {
+    clearCurrentProfilePicture(req.user.id);
+  }
   if (req.user.student_no) {
     db.prepare("UPDATE students SET full_name = ?, email = ?, updated_at = ? WHERE student_no = ?").run(
       fullName,
