@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { useApi } from "../../lib/useApi";
+import { useToast } from "../../context/ToastContext";
+import { api, ApiError } from "../../lib/api";
 import type { ActivityEntry } from "../../lib/types";
 import { dateLabel } from "../../lib/format";
 import { EmptyState, PageError, Spinner } from "../../components/ui";
@@ -25,11 +27,13 @@ const ENTITY_OPTIONS = [
 ];
 
 export function StaffAuditLog() {
+  const { notify } = useToast();
   const { data, error, loading, reload } = useApi<{ activity: ActivityEntry[] }>(
     "/activity?limit=200"
   );
   const [entityFilter, setEntityFilter] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
+  const [undoing, setUndoing] = useState<number | null>(null);
 
   const entries = data?.activity ?? [];
 
@@ -44,6 +48,20 @@ export function StaffAuditLog() {
       return true;
     });
   }, [entries, entityFilter, search]);
+
+  async function undo(entry: ActivityEntry) {
+    if (!entry.undo_id || undoing !== null) return;
+    setUndoing(entry.undo_id);
+    try {
+      const payload = await api<{ status: string }>(`/undo/${entry.undo_id}`, { method: "POST" });
+      notify(`Change undone. The record is back to ${payload.status}.`, "success");
+      reload();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "Could not undo this change.", "error");
+    } finally {
+      setUndoing(null);
+    }
+  }
 
   if (loading && !data) return <Spinner label="Loading audit log" />;
   if (error) return <PageError message={error} onRetry={reload} />;
@@ -116,6 +134,20 @@ export function StaffAuditLog() {
                       {entry.entity_id ? ` · ID: ${entry.entity_id}` : ""}
                     </small>
                   </div>
+                  {entry.undo_id && !entry.undo_undone_at ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => undo(entry)}
+                      disabled={undoing !== null}
+                      title="Put this record back to its previous status"
+                    >
+                      <Icon name="refresh" size={15} />
+                      {undoing === entry.undo_id ? "Undoing…" : "Undo"}
+                    </button>
+                  ) : entry.undo_undone_at ? (
+                    <span className="muted small">Undone</span>
+                  ) : null}
                 </li>
               );
             })}

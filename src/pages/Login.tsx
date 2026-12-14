@@ -41,7 +41,7 @@ export function Login() {
     setError(null);
     setSubmitting(true);
     try {
-      const signedIn = await login(identifier.trim(), password);
+      const signedIn = await login(identifier.trim(), password, rememberMe);
       goHome(signedIn.role);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to sign in. Please try again.");

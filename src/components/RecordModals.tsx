@@ -3,7 +3,7 @@ import { api, ApiError } from "../lib/api";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../context/ToastContext";
 import { DOC_TYPES, nowInputTime, todayInput } from "../lib/format";
-import type { DocumentRecord, Student, StudentWithCounts, UniformOrder } from "../lib/types";
+import type { DocumentRecord, DocumentRequirement, Student, StudentWithCounts, UniformOrder } from "../lib/types";
 import { Avatar, EmptyState, Field, Modal, Spinner, StatusBadge } from "./ui";
 import { Icon } from "./Icon";
 
@@ -54,6 +54,10 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    if (dateRequested && dateReady && dateReady < dateRequested) {
+      setError("Date ready cannot be before the date requested.");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -157,8 +161,18 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
               onChange={(event) => setDateRequested(event.target.value)}
             />
           </Field>
-          <Field label="Date ready" htmlFor="doc-ready" hint="Filled automatically when marked ready.">
-            <input id="doc-ready" type="date" value={dateReady} onChange={(event) => setDateReady(event.target.value)} />
+          <Field
+            label="Date ready"
+            htmlFor="doc-ready"
+            hint="Filled automatically when marked ready. It cannot be before the date requested."
+          >
+            <input
+              id="doc-ready"
+              type="date"
+              value={dateReady}
+              min={dateRequested || undefined}
+              onChange={(event) => setDateReady(event.target.value)}
+            />
           </Field>
         </div>
 
@@ -206,6 +220,216 @@ export function DocumentModal({ studentNo, studentName, record, onClose, onSaved
             ) : null}
           </p>
         ) : null}
+      </form>
+    </Modal>
+  );
+}
+
+interface DocumentRequestModalProps {
+  /** When set, the request goes to this student and the student picker is hidden. */
+  student?: { student_no: string; full_name: string; avatar?: string | null } | null;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+/** Files a document request at the registrar's desk for a student on the roster. */
+export function DocumentRequestModal({ student: fixedStudent = null, onClose, onSaved }: DocumentRequestModalProps) {
+  const { notify } = useToast();
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<StudentWithCounts[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [student, setStudent] = useState<StudentWithCounts | null>(fixedStudent as StudentWithCounts | null);
+  const [docType, setDocType] = useState<string>("");
+  const [remarks, setRemarks] = useState("");
+  const [requirements, setRequirements] = useState<DocumentRequirement[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (student) return;
+    const q = query.trim();
+    if (!q) {
+      setResults([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const data = await api<{ students: StudentWithCounts[] }>(`/students?q=${encodeURIComponent(q)}`);
+        setResults(data.students.slice(0, 6));
+      } catch {
+        setResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query, student]);
+
+  useEffect(() => {
+    if (!docType) {
+      setRequirements([]);
+      return;
+    }
+    api<{ requirements: DocumentRequirement[] }>(`/document-requirements/${docType}`)
+      .then((data) => setRequirements(data.requirements))
+      .catch(() => setRequirements([]));
+  }, [docType]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!student) {
+      setError("Choose the student requesting the document.");
+      return;
+    }
+    if (!docType) {
+      setError("Choose a document type.");
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      const data = await api<{ document: DocumentRecord }>(`/students/${encodeURIComponent(student.student_no)}/document-request`, {
+        method: "POST",
+        body: JSON.stringify({ doc_type: docType, remarks }),
+      });
+      notify(`${data.document.doc_type} request recorded for ${student.full_name}.`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not record this document request.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={fixedStudent ? "Add a document request" : "New document request"}
+      subtitle={
+        fixedStudent
+          ? "File a document request for this student at the registrar's desk."
+          : "File a document request for a student already on the roster."
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form="document-request-form" className="btn btn-primary" disabled={saving || !student}>
+            <Icon name="check" size={16} />
+            {saving ? "Saving…" : "Record request"}
+          </button>
+        </>
+      }
+    >
+      <form id="document-request-form" className="form-stack" onSubmit={submit}>
+        <div className="field">
+          <span className="field-label">Student</span>
+          {student ? (
+            <div className="student-cell">
+              <Avatar name={student.full_name} src={student.avatar} size={38} />
+              <div className="cell-primary">
+                <strong>{student.full_name}</strong>
+                <small>{student.student_no}</small>
+              </div>
+              {fixedStudent ? null : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setStudent(null);
+                    setQuery("");
+                  }}
+                >
+                  Change
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="search-field search-field-flat">
+                <Icon name="search" size={18} />
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search student number or name"
+                  aria-label="Search the student requesting a document"
+                  autoFocus
+                />
+              </div>
+              {searching ? <span className="field-hint">Searching…</span> : null}
+              {!searching && query.trim() && results.length === 0 ? (
+                <span className="field-hint">No student matched. Add the student first, then file the request.</span>
+              ) : null}
+              {results.length > 0 ? (
+                <div className="picker-list" role="listbox" aria-label="Matching students">
+                  {results.map((row) => (
+                    <button
+                      key={row.student_no}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="picker-item"
+                      onClick={() => setStudent(row)}
+                    >
+                      <Avatar name={row.full_name} src={row.avatar} size={34} />
+                      <span className="picker-copy">
+                        <strong>{row.full_name}</strong>
+                        <small>
+                          {row.student_no}
+                          {row.program ? ` · ${row.program}` : ""}
+                        </small>
+                      </span>
+                      <Icon name="chevronRight" size={17} />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <Field label="Document type" htmlFor="doc-request-type">
+          <select
+            id="doc-request-type"
+            value={docType}
+            onChange={(event) => setDocType(event.target.value)}
+          >
+            <option value="">Select document type</option>
+            {DOC_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {requirements.length > 0 ? (
+          <div className="requirements-section">
+            <h4>Required documents</h4>
+            {requirements.map((req) => (
+              <div key={req.id} className="requirement-line">
+                <span>{req.required === 1 ? "✓" : "•"}</span>
+                <span>{req.requirement}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <Field label="Remarks" htmlFor="doc-request-remarks" hint="Example: “Needed for job application”.">
+          <textarea
+            id="doc-request-remarks"
+            rows={3}
+            value={remarks}
+            onChange={(event) => setRemarks(event.target.value)}
+            placeholder="Notes the student should see"
+            maxLength={500}
+          />
+        </Field>
+
+        <ErrorNote message={error} />
       </form>
     </Modal>
   );
@@ -1052,14 +1276,40 @@ export function StudentModal({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    const trimmedName = fullName.trim();
+    const nameWords = trimmedName.split(/\s+/);
+    const nameOk =
+      nameWords.length >= 2 &&
+      nameWords.every(
+        (word) =>
+          /^[A-Za-z'-]+$/.test(word) &&
+          word.length >= 2 &&
+          /[aeiouAEIOU]/.test(word)
+      );
+    if (!nameOk) {
+      setError("Please enter a real full name (first and last name; each part needs at least 2 letters and a vowel).");
+      return;
+    }
+    if (!program) {
+      setError("Please select a program.");
+      return;
+    }
+    if (!yearLevel) {
+      setError("Please select a year level.");
+      return;
+    }
+    if (!section.trim()) {
+      setError("Please enter a section.");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
         student_no: studentNo.trim(),
-        full_name: fullName,
+        full_name: trimmedName,
         program,
         year_level: yearLevel,
-        section,
+        section: section.trim(),
         email,
         create_account: allowAccount && createAccount,
         password: allowAccount && createAccount ? password || undefined : undefined,
@@ -1180,24 +1430,33 @@ export function StudentModal({
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               placeholder="First name Middle name Last name"
+              pattern="^(?=[A-Za-z'-]{2,})[A-Za-z'-]*[aeiouAEIOU][A-Za-z'-]*(?:\s+(?=[A-Za-z'-]{2,})[A-Za-z'-]*[aeiouAEIOU][A-Za-z'-]*)+$"
+              title="Enter a real full name (first and last name; each part needs at least 2 letters and a vowel)."
               required
             />
           </Field>
         </div>
 
         <Field label="Program" htmlFor="student-program">
-          <input
+          <select
             id="student-program"
             value={program}
             onChange={(event) => setProgram(event.target.value)}
-            placeholder="BS Information Technology"
-          />
+            required
+          >
+            <option value="">Select a program</option>
+            {["BS Accountancy", "BS Civil Engineering", "BS Education", "BS Information Technology", "BS Nursing"].map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
         </Field>
 
         <div className="form-row form-row-3">
           <Field label="Year level" htmlFor="student-year">
-            <select id="student-year" value={yearLevel} onChange={(event) => setYearLevel(event.target.value)}>
-              <option value="">Not set</option>
+            <select id="student-year" value={yearLevel} onChange={(event) => setYearLevel(event.target.value)} required>
+              <option value="">Select a year level</option>
               {["1st Year", "2nd Year", "3rd Year", "4th Year"].map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -1211,6 +1470,7 @@ export function StudentModal({
               value={section}
               onChange={(event) => setSection(event.target.value)}
               placeholder="A"
+              required
             />
           </Field>
           <Field label="Email" htmlFor="student-email">

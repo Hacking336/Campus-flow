@@ -19,6 +19,7 @@ import {
   CancelRecordModal,
   DeleteStudentModal,
   DocumentModal,
+  DocumentRequestModal,
   StudentModal,
   UniformItemsModal,
   UniformModal,
@@ -33,6 +34,7 @@ interface DetailResponse {
   documents: DocumentRecord[];
   uniforms: UniformOrder[];
   account: { has_account: number; username?: string; avatar?: string | null; created_at?: string };
+  representatives?: { id: number; representative_name: string; representative_id_number: string | null }[];
   can_manage: boolean;
   /** Which desk this record was scoped to: the registrar sees documents only, the Property Office uniforms only. */
   scope?: "documents" | "uniforms" | "all";
@@ -43,6 +45,7 @@ type ModalState =
   | { type: "uniform"; record: UniformOrder }
   | { type: "uniform-items" }
   | { type: "new-uniform" }
+  | { type: "new-document" }
   | { type: "edit-student" }
   | { type: "account" }
   | { type: "delete-student" }
@@ -139,6 +142,12 @@ export function StudentDetail() {
                   {student.email}
                 </span>
               ) : null}
+              {data.representatives && data.representatives.length > 0 ? (
+                <span>
+                  <Icon name="users" size={14} />
+                  {data.representatives.map((person) => person.representative_name).join(", ")} may collect
+                </span>
+              ) : null}
               <span>
                 <Icon name="clock" size={14} /> Updated {dateLabel(student.updated_at)}
               </span>
@@ -197,6 +206,11 @@ export function StudentDetail() {
             <h2>Document records</h2>
             <p>Registrar records linked to {student.student_no}.</p>
           </div>
+          {canDocs ? (
+            <button type="button" className="btn btn-primary" onClick={() => setModal({ type: "new-document" })}>
+              <Icon name="plus" size={16} /> Add request
+            </button>
+          ) : null}
         </div>
 
         {documents.length === 0 ? (
@@ -432,6 +446,14 @@ export function StudentDetail() {
         <UniformItemsModal
           studentNo={student.student_no}
           studentName={student.full_name}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
+      ) : null}
+
+      {modal?.type === "new-document" ? (
+        <DocumentRequestModal
+          student={{ student_no: student.student_no, full_name: student.full_name, avatar: account.avatar }}
           onClose={() => setModal(null)}
           onSaved={reload}
         />

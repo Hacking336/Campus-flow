@@ -195,6 +195,12 @@ const paths: Record<string, JSX.Element> = {
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
     </>
   ),
+  trendUp: (
+    <>
+      <path d="M3 17 9.5 10.5l3.5 3.5L21 6" />
+      <path d="M15 6h6v6" />
+    </>
+  ),
   qr: (
     <>
       <path d="M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3Z" />

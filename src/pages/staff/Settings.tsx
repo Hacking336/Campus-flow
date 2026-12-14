@@ -19,6 +19,8 @@ export function StaffSettings() {
   const [pickupNote, setPickupNote] = useState("");
   const [defaultPassword, setDefaultPassword] = useState("");
   const [tailoringOpen, setTailoringOpen] = useState(false);
+  const [windowDays, setWindowDays] = useState("30");
+  const [reminderDays, setReminderDays] = useState("7");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -30,6 +32,8 @@ export function StaffSettings() {
     setPickupNote(data.settings.pickup_note ?? "");
     setDefaultPassword(data.settings.default_student_password ?? "");
     setTailoringOpen(data.settings.tailoring_open === "1");
+    setWindowDays(data.settings.pickup_window_days ?? "30");
+    setReminderDays(data.settings.reminder_days ?? "7");
   }, [data]);
 
   if (loading && !data) return <Spinner label="Loading settings" />;
@@ -50,6 +54,8 @@ export function StaffSettings() {
           pickup_note: pickupNote,
           default_student_password: defaultPassword,
           tailoring_open: tailoringOpen,
+          pickup_window_days: windowDays,
+          reminder_days: reminderDays,
         }),
       });
       notify("Settings saved.");
@@ -78,7 +84,11 @@ export function StaffSettings() {
             <input id="school-year" value={schoolYear} onChange={(event) => setSchoolYear(event.target.value)} />
           </Field>
           <Field label="Semester" htmlFor="semester">
-            <input id="semester" value={semester} onChange={(event) => setSemester(event.target.value)} />
+            <select id="semester" value={semester} onChange={(event) => setSemester(event.target.value)}>
+              <option value="">Select a semester</option>
+              <option value="1st Semester">1st Semester</option>
+              <option value="2nd Semester">2nd Semester</option>
+            </select>
           </Field>
           <Field label="Office hours" htmlFor="office-hours">
             <input id="office-hours" value={officeHours} onChange={(event) => setOfficeHours(event.target.value)} />
@@ -134,6 +144,48 @@ export function StaffSettings() {
               </p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>Pick-up hold and reminders</h2>
+            <p>How long an office holds a ready item, and when the reminder job runs.</p>
+          </div>
+          <span className="mini-icon">
+            <Icon name="clock" size={16} />
+          </span>
+        </div>
+        <div className="form-row">
+          <Field
+            label="Hold a ready item for (days)"
+            htmlFor="pickup-window"
+            hint="Students see this deadline on the pass and the claim slip."
+          >
+            <input
+              id="pickup-window"
+              type="number"
+              min={1}
+              max={365}
+              value={windowDays}
+              onChange={(event) => setWindowDays(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Send the first reminder after (days)"
+            htmlFor="reminder-days"
+            hint="One reminder per ready item. The daily job checks every morning."
+          >
+            <input
+              id="reminder-days"
+              type="number"
+              min={1}
+              max={365}
+              value={reminderDays}
+              onChange={(event) => setReminderDays(event.target.value)}
+            />
+          </Field>
         </div>
       </section>
 

@@ -8,6 +8,7 @@ import { durabilityEnabled, durabilityStatus } from "./durable.js";
 import { seedDatabase } from "./seed.js";
 import authRoutes from "./routes/auth.js";
 import apiRoutes from "./routes/api.js";
+import publicRoutes from "./routes/public.js";
 import { ApiError } from "./util.js";
 
 const app = express();
@@ -39,6 +40,9 @@ app.get("/api/public/config", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+// Public routes come first: they carry their own checks and must not sit
+// behind the sign-in middleware inside the API router.
+app.use("/api/public", publicRoutes);
 app.use("/api", apiRoutes);
 
 app.use("/api", (_req, res) => {

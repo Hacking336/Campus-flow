@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CampusFlow: start",
+      "type": "shell",
+      "command": "${workspaceFolder}/start.bat",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "new"
+      }
+    },
+    {
+      "label": "CampusFlow: build",
+      "type": "shell",
+      "command": "mvn",
+      "args": ["-B", "clean", "package", "-DskipTests"],
+      "problemMatcher": "$mvn",
+      "group": "build"
+    }
+  ]
+}

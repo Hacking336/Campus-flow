@@ -43,6 +43,10 @@ export function StaffOverview() {
   const tailoringOpen = data.settings.tailoring_open === "1";
   const lowStock = data.low_stock;
   const pendingTotal = data.totals.documents_pending + data.totals.uniforms_pending;
+  // Both cards open the desk queue that matches the count. A user who can see
+  // only documents or only uniforms goes straight to that desk.
+  const progressTarget = canDocs ? "/staff/documents?status=processing" : "/staff/uniforms?status=ordered";
+  const claimedTarget = canDocs ? "/staff/documents?status=claimed" : "/staff/uniforms?status=claimed";
 
   async function toggleTailoring(open: boolean) {
     setTailoringBusy(true);
@@ -124,6 +128,7 @@ export function StaffOverview() {
                 ? "Requests still being prepared"
                 : "Orders still being prepared"
           }
+          onClick={() => navigate(progressTarget)}
         />
         <StatCard
           label="Claimed today"
@@ -131,6 +136,7 @@ export function StaffOverview() {
           icon="check"
           tone="sky"
           hint="completed pick-ups"
+          onClick={() => navigate(claimedTarget)}
         />
       </section>
 

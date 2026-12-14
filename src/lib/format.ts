@@ -1,4 +1,4 @@
-import type { Role } from "./types";
+import type { Notification, Role } from "./types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -53,6 +53,21 @@ export function timeLabel(value?: string | null): string {
   if (Number.isNaN(hour) || Number.isNaN(minute)) return value;
   const date = new Date(2000, 0, 1, hour, minute);
   return date.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+}
+
+/** ISO date N days after `value`, used for the hold deadline. */
+export function addDays(value: string | null | undefined, days: number): string | null {
+  const date = parse(value);
+  if (!date) return null;
+  const next = new Date(date.getTime() + Math.max(0, days) * 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+}
+
+export function pickupUntil(value: string | null | undefined, days: number | string | undefined): string | null {
+  const count = Number(days);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return addDays(value, count);
 }
 
 export function todayInput(): string {
@@ -130,6 +145,21 @@ export const STATUS_LABELS: Record<string, string> = {
   sewing: "Being sewn",
   finished: "Sewing finished",
 };
+
+/* Staff notifications carry the record they talk about. This turns that into
+   the page that shows the record, so a click opens the request at once. */
+export function notificationTarget(notif: Notification, role: Role | string): string | null {
+  if (!notif.entity || !notif.entity_id) return null;
+  const id = Number(notif.entity_id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  if (notif.entity === "document" && (role === "registrar" || role === "admin")) {
+    return `/staff/documents?focus=${id}`;
+  }
+  if (notif.entity === "uniform" && (role === "custodian" || role === "admin")) {
+    return `/staff/uniforms?focus=${id}`;
+  }
+  return null;
+}
 
 export function roleLabel(role: Role | string): string {
   switch (role) {

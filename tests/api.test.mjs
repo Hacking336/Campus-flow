@@ -2,9 +2,9 @@
  * Phase 12 — API regression suite.
  *
  * Boots the real Express server against a throwaway PostgreSQL database and
- * exercises the flows the UI relies on: auth, document requests, timeline,
+ * exercises the flows touched by the fixes: auth, document requests, timeline,
  * notifications, uniform ordering, transactional P.E. stock deduction, QR
- * generation and the response contracts.
+ * generation and the response contracts the UI relies on.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -104,8 +104,17 @@ before(async () => {
   }
 });
 
-after(() => {
-  if (child && child.exitCode === null) child.kill("SIGTERM");
+after(async () => {
+  if (child && child.exitCode === null) {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 5000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
 });
 
 /* ------------------------------------------------------------------ */
@@ -183,7 +192,7 @@ test("registrar status updates add timeline events and student notifications", a
   const patched = await api(`/documents/${id}`, {
     method: "PATCH",
     token: registrar,
-    body: { status: "ready", date_ready: "2026-12-04" },
+    body: { status: "ready" },
   });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
   assert.equal(patched.body.document.status, "ready");
@@ -214,8 +223,8 @@ test("legacy decimal rows are still returned for their entity", async () => {
   });
   const id = created.body.document.id;
 
-  // Simulate a row written by the older tooling.
-  const raw = new pg.Client({ connectionString: databaseUrl });
+  // Simulate a row written by the older tooling, straight into the database.
+  const raw = new pg.Client({ connectionString: databaseUrl, ssl: false });
   await raw.connect();
   try {
     await raw.query(
@@ -410,6 +419,209 @@ test("QR tokens are generated for ready requests", async () => {
   });
   assert.equal(notReady.status, 400);
   assert.match(notReady.body.error, /not ready/i);
+});
+
+test("a student pass opens its own request and works once", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const student = await login("2024-00101", "Campus123");
+  const created = await api("/students/2024-00101/document-request", {
+    method: "POST",
+    token: student,
+    body: { doc_type: "Good Moral", remarks: "pass check" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.document.id;
+  const ready = await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  assert.equal(ready.status, 200);
+
+  const pass = await api("/qr/student", {
+    method: "POST",
+    token: student,
+    body: { entity_type: "document", entity_id: id },
+  });
+  assert.equal(pass.status, 200, JSON.stringify(pass.body));
+  assert.equal(pass.body.entity_id, id);
+
+  const checked = await api("/qr/verify", { method: "POST", token: registrar, body: { token: pass.body.token } });
+  assert.equal(checked.status, 200, JSON.stringify(checked.body));
+  assert.equal(checked.body.entity_id, id);
+  assert.equal(checked.body.student_no, "2024-00101");
+
+  const again = await api("/qr/verify", { method: "POST", token: registrar, body: { token: pass.body.token } });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /already used/i);
+
+  const custodian = await login("custodian", "custodian123");
+  const second = await api("/qr/student", {
+    method: "POST",
+    token: student,
+    body: { entity_type: "document", entity_id: id },
+  });
+  const otherDesk = await api("/qr/verify", { method: "POST", token: custodian, body: { token: second.body.token } });
+  assert.equal(otherDesk.status, 403);
+});
+
+test("claiming a request records one claim slip", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const created = await api("/students/2025-00308/document-request", {
+    method: "POST",
+    token: registrar,
+    body: { doc_type: "TOR", remarks: "claim slip check" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.document.id;
+
+  const early = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(early.status, 409, "a slip needs a claimed record");
+
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  const claimed = await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "claimed" } });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+
+  const slip = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(slip.status, 200, JSON.stringify(slip.body));
+  assert.equal(slip.body.receipt.entity_id, id);
+  assert.match(slip.body.receipt.receipt_number, /^CF-\d{8}-D\d+$/);
+  assert.equal(slip.body.receipt.item_description, "TOR");
+
+  const repeat = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(repeat.body.receipt.receipt_number, slip.body.receipt.receipt_number, "one slip per request");
+});
+
+/* ------------------------------------------------------------------ */
+/* Efficiency features: undo, kiosk, import, reports                    */
+/* ------------------------------------------------------------------ */
+
+test("a wrong status change can be undone and P.E. stock returns", async () => {
+  const custodian = await login("custodian", "custodian123");
+  await setStock(custodian, "Pants", "L", 3);
+  const created = await createOrder(custodian, { category: "PE", item: "Pants", size: "L", status: "ready" });
+  const order = created.body.uniform;
+
+  const claimed = await api(`/uniforms/${order.id}`, { method: "PATCH", token: custodian, body: { status: "claimed" } });
+  assert.equal(claimed.status, 200);
+  assert.equal(await stock(custodian, "Pants", "L"), 2);
+
+  const activity = await api("/activity?limit=50", { token: custodian });
+  const change = activity.body.activity.find(
+    (entry) => entry.entity === "uniform" && entry.entity_id === String(order.id) && entry.undo_id && !entry.undo_undone_at
+  );
+  assert.ok(change, "the claim leaves an undoable audit row");
+
+  const undone = await api(`/undo/${change.undo_id}`, { method: "POST", token: custodian });
+  assert.equal(undone.status, 200, JSON.stringify(undone.body));
+  assert.equal(undone.body.status, "ready");
+  assert.equal(await stock(custodian, "Pants", "L"), 3, "undo puts the piece back on the shelf");
+
+  const again = await api(`/undo/${change.undo_id}`, { method: "POST", token: custodian });
+  assert.equal(again.status, 409, "the same change is undone once");
+});
+
+test("the public status check needs the student number and last name", async () => {
+  const ok = await api("/public/status/check", {
+    method: "POST",
+    body: { student_no: "2024-00101", last_name: "Reyes" },
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.student_no, "2024-00101");
+  assert.ok(Array.isArray(ok.body.ready));
+  assert.ok(typeof ok.body.first_name === "string" && ok.body.first_name.length > 0);
+  assert.equal(ok.body.remarks, undefined, "the check never returns remarks");
+
+  const wrong = await api("/public/status/check", {
+    method: "POST",
+    body: { student_no: "2024-00101", last_name: "Santos" },
+  });
+  assert.equal(wrong.status, 404);
+
+  const empty = await api("/public/status/check", { method: "POST", body: {} });
+  assert.equal(empty.status, 400);
+});
+
+test("bulk record import saves good lines and reports bad ones", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const csv = [
+    "student_no,doc_type,status,date_requested,date_ready,remarks",
+    "2024-00101,COG,ready,2026-11-01,2026-11-10,import test",
+    "2099-99999,COR,requested,2026-11-01,,",
+  ].join("\n");
+  const res = await api("/documents/import", { method: "POST", token: registrar, body: { csv } });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.equal(res.body.created, 1);
+  assert.equal(res.body.errors.length, 1);
+  assert.match(res.body.errors[0], /not on the roster/i);
+
+  const list = await api("/documents?q=2024-00101&limit=100", { token: registrar });
+  assert.ok(list.body.documents.some((row) => row.remarks === "import test" && row.status === "ready"));
+});
+
+test("a pasted CSV without a header row uses the import columns, not the roster columns", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const documents = await api("/documents/import", {
+    method: "POST",
+    token: registrar,
+    body: { csv: "2024-00101,Good Moral,requested,2026-12-01,,bare document row" },
+  });
+  assert.equal(documents.status, 201, JSON.stringify(documents.body));
+  assert.equal(documents.body.created, 1, JSON.stringify(documents.body.errors));
+
+  const custodian = await login("custodian", "custodian123");
+  const uniforms = await api("/uniforms/import", {
+    method: "POST",
+    token: custodian,
+    body: { csv: "2024-00101,General,,,ordered,2026-12-01,bare uniform row" },
+  });
+  assert.equal(uniforms.status, 201, JSON.stringify(uniforms.body));
+  assert.equal(uniforms.body.created, 1, JSON.stringify(uniforms.body.errors));
+});
+
+test("a student names a representative and the slip shows the name", async () => {
+  const student = await login("2024-00101", "Campus123");
+  const registrar = await login("registrar", "registrar123");
+
+  const added = await api("/representatives", {
+    method: "POST",
+    token: student,
+    body: { representative_name: "Maria Clara Santos", representative_id_number: "ID-7788" },
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+
+  const mine = await api("/representatives", { token: student });
+  assert.equal(mine.status, 200);
+  assert.ok(mine.body.representatives.some((row) => row.representative_name === "Maria Clara Santos"));
+
+  const created = await api("/students/2024-00101/document-request", {
+    method: "POST",
+    token: registrar,
+    body: { doc_type: "COR", remarks: "representative slip check" },
+  });
+  const id = created.body.document.id;
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "ready" } });
+  await api(`/documents/${id}`, { method: "PATCH", token: registrar, body: { status: "claimed" } });
+  const slip = await api(`/receipts/document/${id}`, { token: registrar });
+  assert.equal(slip.status, 200);
+  assert.equal(slip.body.receipt.representative.name, "Maria Clara Santos");
+  assert.ok(slip.body.receipt.pickup_until, "the slip carries a hold deadline");
+});
+
+test("queue report and release sheet answer for each desk", async () => {
+  const registrar = await login("registrar", "registrar123");
+  const custodian = await login("custodian", "custodian123");
+
+  const report = await api("/reports/queue", { token: registrar });
+  assert.equal(report.status, 200, JSON.stringify(report.body));
+  assert.ok(Array.isArray(report.body.documents.rows));
+  assert.deepEqual(report.body.uniforms.rows, [], "the registrar report is desk scoped");
+  assert.ok(report.body.window_days >= 1);
+
+  const others = await api("/reports/queue", { token: custodian });
+  assert.equal(others.status, 200);
+  assert.deepEqual(others.body.documents.rows, []);
+
+  const sheet = await api("/reports/release-sheet?mode=claimed", { token: registrar });
+  assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+  assert.ok(Array.isArray(sheet.body.rows));
+  for (const row of sheet.body.rows) assert.equal(row.kind, "document");
 });
 
 /* ------------------------------------------------------------------ */

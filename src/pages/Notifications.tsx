@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useApi } from "../lib/useApi";
 import { api } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import type { Notification } from "../lib/types";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, notificationTarget } from "../lib/format";
 import { EmptyState, PageError, Spinner } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { useToast } from "../context/ToastContext";
@@ -11,6 +13,8 @@ export function NotificationsPage() {
   const { data, error, loading, reload } = useApi<{ notifications: Notification[]; unread_count: number }>(
     "/notifications"
   );
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const { notify } = useToast();
   const [markingAll, setMarkingAll] = useState(false);
 
@@ -30,6 +34,12 @@ export function NotificationsPage() {
     } catch {
       notify("Failed to mark notification as read.", "error");
     }
+  };
+
+  // A staff notification opens the request it talks about.
+  const handleOpen = (notif: Notification, target: string) => {
+    if (!notif.read_at) handleMarkRead(notif.id);
+    navigate(target);
   };
 
   const handleMarkAllRead = async () => {
@@ -106,30 +116,50 @@ export function NotificationsPage() {
           />
         ) : (
           <ul className="notification-list">
-            {notifications.map((notif) => (
-              <li
-                key={notif.id}
-                className={`notification-item ${notif.read_at ? "is-read" : "is-unread"}`}
-              >
-                <span className={`notification-icon ${getTone(notif.type)}`}>
-                  <Icon name={getIcon(notif.type)} size={16} />
-                </span>
-                <div className="notification-copy">
-                  <strong>{notif.title}</strong>
-                  <p>{notif.message}</p>
-                  <small>{formatDateTime(notif.created_at)}</small>
-                </div>
-                {!notif.read_at ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => handleMarkRead(notif.id)}
-                  >
-                    Mark read
-                  </button>
-                ) : null}
-              </li>
-            ))}
+            {notifications.map((notif) => {
+              const target = user ? notificationTarget(notif, user.role) : null;
+              return (
+                <li
+                  key={notif.id}
+                  className={`notification-item ${notif.read_at ? "is-read" : "is-unread"}${target ? " is-clickable" : ""}`}
+                  onClick={target ? () => handleOpen(notif, target) : undefined}
+                  onKeyDown={
+                    target
+                      ? (event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            handleOpen(notif, target);
+                          }
+                        }
+                      : undefined
+                  }
+                  role={target ? "button" : undefined}
+                  tabIndex={target ? 0 : undefined}
+                  title={target ? "Open this request" : undefined}
+                >
+                  <span className={`notification-icon ${getTone(notif.type)}`}>
+                    <Icon name={getIcon(notif.type)} size={16} />
+                  </span>
+                  <div className="notification-copy">
+                    <strong>{notif.title}</strong>
+                    <p>{notif.message}</p>
+                    <small>{formatDateTime(notif.created_at)}</small>
+                  </div>
+                  {!notif.read_at ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleMarkRead(notif.id);
+                      }}
+                    >
+                      Mark read
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

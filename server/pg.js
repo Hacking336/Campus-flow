@@ -29,6 +29,7 @@ const ID_TABLES = new Set([
   "documents",
   "uniform_orders",
   "activity_log",
+  "status_changes",
   "request_timeline",
   "notifications",
   "document_requirements",

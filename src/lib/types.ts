@@ -79,6 +79,10 @@ export interface InventoryItem {
   item: PeItem;
   size: string;
   quantity: number;
+  /** Pieces claimed in the last 30 days and the cover that gives. */
+  claimed_30d?: number;
+  days_left?: number | null;
+  reorder?: boolean;
 }
 
 export interface InventoryGroup {
@@ -100,6 +104,62 @@ export interface ActivityEntry {
   entity_id: string | null;
   detail: string | null;
   created_at: string;
+  /** Set when this row is a status change that can be undone. */
+  undo_id?: number | null;
+  undo_undone_at?: string | null;
+}
+
+export interface Representative {
+  id: number;
+  student_no: string;
+  representative_name: string;
+  representative_id_number: string | null;
+  notes: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface QueueReportRow {
+  key: string;
+  total: number;
+  ready: number;
+  claimed: number;
+  pending: number;
+  avg_days_to_ready: number | null;
+  avg_days_to_claim: number | null;
+}
+
+export interface QueueReport {
+  scope: string;
+  window_days: number;
+  documents: { rows: QueueReportRow[]; totals: { total: number; ready: number; claimed: number; pending: number } };
+  uniforms: { rows: QueueReportRow[]; totals: { total: number; ready: number; claimed: number; pending: number } };
+  oldest: {
+    kind: "document" | "uniform";
+    id: number;
+    student_no: string;
+    full_name: string;
+    item: string;
+    office: string;
+    ready_since: string;
+    days_waiting: number;
+    pickup_until: string | null;
+    overdue: boolean;
+  }[];
+  overdue: number;
+  generated_at: string;
+}
+
+export interface ReleaseSheetRow {
+  kind: "document" | "uniform";
+  student_no: string;
+  full_name: string;
+  item: string;
+  office: string;
+  reference: string | null;
+  released_by: string | null;
+  at: string;
+  pickup_until?: string | null;
 }
 
 export interface TimelineEvent {
@@ -178,6 +238,8 @@ export interface OverviewResponse {
     tailoring: { id: number; category: Category; tailoring_status: TailoringStatus | null }[];
   };
   pe_stock: PeStockGroup[];
+  representatives: Representative[];
+  pickup_window_days: number;
   settings: SettingsMap;
 }
 

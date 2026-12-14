@@ -3,6 +3,7 @@ import { db, databaseTarget } from "./pg.js";
 export { db };
 export { DATA_DIR, DB_PATH, ROOT } from "./paths.js";
 
+
 /* ------------------------------------------------------------------ */
 /* PostgreSQL schema                                                   */
 /* ------------------------------------------------------------------ */
@@ -76,6 +77,7 @@ CREATE TABLE IF NOT EXISTS documents (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   qr_token TEXT,
+  reminder_sent_at TEXT,
   pickup_appointment_id INTEGER
 );
 
@@ -97,6 +99,7 @@ CREATE TABLE IF NOT EXISTS uniform_orders (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   qr_token TEXT,
+  reminder_sent_at TEXT,
   pickup_appointment_id INTEGER
 );
 
@@ -114,8 +117,23 @@ CREATE TABLE IF NOT EXISTS activity_log (
   entity TEXT NOT NULL,
   entity_id TEXT,
   detail TEXT,
+  undo_id INTEGER,
   created_at TEXT NOT NULL
 );
+
+-- Every status move is stored here, so staff can undo a wrong click.
+CREATE TABLE IF NOT EXISTS status_changes (
+  id SERIAL PRIMARY KEY,
+  entity TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  student_no TEXT NOT NULL,
+  from_status TEXT NOT NULL,
+  to_status TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  undone_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_status_changes_entity ON status_changes(entity, entity_id);
 
 CREATE TABLE IF NOT EXISTS request_timeline (
   id SERIAL PRIMARY KEY,
@@ -174,7 +192,7 @@ CREATE TABLE IF NOT EXISTS qr_tokens (
   id SERIAL PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,
   entity_type TEXT NOT NULL,
-  entity_id TEXT NOT NULL,
+  entity_id INTEGER NOT NULL,
   student_no TEXT NOT NULL,
   office TEXT NOT NULL DEFAULT 'Registrar''s Office',
   expires_at TEXT NOT NULL,
@@ -190,7 +208,7 @@ CREATE TABLE IF NOT EXISTS claim_receipts (
   request_id INTEGER NOT NULL,
   student_no TEXT NOT NULL,
   entity_type TEXT NOT NULL,
-  entity_id TEXT NOT NULL,
+  entity_id INTEGER NOT NULL,
   receipt_number TEXT NOT NULL UNIQUE,
   item_description TEXT NOT NULL,
   office TEXT NOT NULL DEFAULT 'Registrar''s Office',
@@ -237,6 +255,15 @@ if (!process.env.DATABASE_URL) {
 }
 
 db.exec(SCHEMA);
+
+// Columns added to databases created by an earlier version of this app.
+db.exec(`
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS undo_id INTEGER;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT;
+ALTER TABLE uniform_orders ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT;
+ALTER TABLE qr_tokens ALTER COLUMN entity_id TYPE INTEGER USING entity_id::integer;
+ALTER TABLE claim_receipts ALTER COLUMN entity_id TYPE INTEGER USING entity_id::integer;
+`);
 console.log(`[db] connected to PostgreSQL at ${databaseTarget()}`);
 
 /* ------------------------------------------------------------------ */
@@ -415,10 +442,21 @@ export function getSettings() {
   return out;
 }
 
-export function logActivity({ actor, action, entity, entityId = null, detail = null }) {
+export function logActivity({ actor, action, entity, entityId = null, detail = null, undoId = null }) {
   db.prepare(
-    `INSERT INTO activity_log (actor, action, entity, entity_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(actor, action, entity, normalizeEntityId(entityId), detail, new Date().toISOString());
+    `INSERT INTO activity_log (actor, action, entity, entity_id, detail, undo_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(actor, action, entity, normalizeEntityId(entityId), detail, undoId, new Date().toISOString());
+}
+
+/** Store one status move and return its row, so the audit entry can undo it. */
+export function recordStatusChange({ entity, entityId, studentNo, fromStatus, toStatus, actor }) {
+  const info = db
+    .prepare(
+      `INSERT INTO status_changes (entity, entity_id, student_no, from_status, to_status, actor, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(entity, normalizeEntityId(entityId), studentNo, fromStatus, toStatus, actor, new Date().toISOString());
+  return db.prepare("SELECT * FROM status_changes WHERE id = ?").get(info.lastInsertRowid);
 }
 
 /* ---------- Phase 1 CRUD helpers ---------- */

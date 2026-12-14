@@ -12,17 +12,20 @@ import {
   logTimelineEvent,
   markAllNotificationsRead,
   markNotificationRead,
+  recordStatusChange,
   setSetting,
   transaction,
   uploadFile,
 } from "../db.js";
 import { persistUpload, readUpload } from "../durable.js";
+import { sendReadyNotice } from "../mailer.js";
 import { hashPassword } from "../security.js";
 import {
   actorName,
   assert,
   dateValue,
   isValidRole,
+  looksLikeRealName,
   nowTimeString,
   requireAuth,
   requireRole,
@@ -131,6 +134,35 @@ function notifyRole(role, { title, message, type = "info", entity = null, entity
   }
 }
 
+/* A claim slip gives the office a receipt number and proof of who released the
+   item. One slip per request: re-claiming the same request keeps the first one. */
+function createClaimReceipt({ entityType, requestId, studentNo, itemDescription, office, releasedBy }) {
+  const student = db.prepare("SELECT full_name FROM students WHERE student_no = ?").get(studentNo);
+  const day = todayString().replace(/-/g, "");
+  const prefix = entityType === "document" ? "D" : "U";
+  const receiptNumber = `CF-${day}-${prefix}${requestId}`;
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO claim_receipts
+       (request_id, student_no, entity_type, entity_id, receipt_number, item_description, office, released_to, released_by, released_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(receipt_number) DO NOTHING`
+  ).run(
+    requestId,
+    studentNo,
+    entityType,
+    requestId,
+    receiptNumber,
+    itemDescription,
+    office,
+    student?.full_name || studentNo,
+    releasedBy,
+    now,
+    now
+  );
+  return db.prepare("SELECT * FROM claim_receipts WHERE receipt_number = ?").get(receiptNumber);
+}
+
 /* P.E. Pants and P.E. Shirt are counted separately, each with its own sizes. */
 const PE_ITEM_SIZES = {
   Pants: ["S", "M", "L", "XL", "2XL", "3XL"],
@@ -194,6 +226,41 @@ function inventoryGroups() {
 
 function lowStockRows() {
   return inventoryGroups().flatMap((group) => group.sizes.filter((entry) => entry.quantity <= 3));
+}
+
+/* Claims over the last 30 days give a simple run rate per piece and size. The
+   warning is a guide, not a promise: it says how long today's stock lasts at
+   that rate. */
+function claimRateByPiece(days = 30) {
+  const rows = db
+    .prepare(
+      `SELECT item, size, SUM(quantity) AS qty
+         FROM uniform_orders
+        WHERE category = 'PE' AND status = 'claimed'
+          AND substring(updated_at, 1, 10) >= to_char(now() - ?::interval, 'YYYY-MM-DD')
+        GROUP BY item, size`
+    )
+    .all(`-${days} days`);
+  return new Map(rows.map((row) => [`${row.item}|${row.size}`, Number(row.qty) || 0]));
+}
+
+function inventoryForecast(groups) {
+  const days = 30;
+  const claims = claimRateByPiece(days);
+  return groups.map((group) => ({
+    ...group,
+    sizes: group.sizes.map((entry) => {
+      const claimed = claims.get(`${entry.item}|${entry.size}`) || 0;
+      const perDay = claimed / days;
+      const daysLeft = perDay > 0 ? Math.round((entry.quantity / perDay) * 10) / 10 : null;
+      return {
+        ...entry,
+        claimed_30d: claimed,
+        days_left: daysLeft,
+        reorder: daysLeft !== null && daysLeft <= 14,
+      };
+    }),
+  }));
 }
 
 /* Registrar staff work the document desk and the Property Office works
@@ -265,11 +332,41 @@ function accountSummary(studentNo) {
 function settingsFor(role) {
   const all = getSettings();
   if (role === "student") {
-    const allowed = ["school_year", "semester", "tailoring_open", "pickup_note", "office_hours"];
+    const allowed = [
+      "school_year",
+      "semester",
+      "tailoring_open",
+      "pickup_note",
+      "office_hours",
+      "pickup_window_days",
+    ];
     return Object.fromEntries(allowed.filter((k) => all[k] !== undefined).map((k) => [k, all[k]]));
   }
   if (role !== "admin") delete all.default_student_password;
   return all;
+}
+
+/* How long a ready item is held before staff should follow it up. One number,
+   used by the student pages, the printed slip and the reminder job. */
+function pickupWindowDays() {
+  return Math.max(1, Number(getSetting("pickup_window_days", "30")) || 30);
+}
+
+function pickupDeadline(dateValue) {
+  const start = Date.parse(dateValue);
+  if (!Number.isFinite(start)) return null;
+  return new Date(start + pickupWindowDays() * 86_400_000).toISOString().slice(0, 10);
+}
+
+function representativesFor(studentNo) {
+  return db
+    .prepare(
+      `SELECT id, student_no, representative_name, representative_id_number, notes, status, created_at
+         FROM representative_auths
+        WHERE student_no = ? AND status = 'approved'
+        ORDER BY id DESC`
+    )
+    .all(studentNo);
 }
 
 /* ------------------------------------------------------------------ */
@@ -322,6 +419,8 @@ router.get("/me/overview", (req, res) => {
       })),
     },
     pe_stock: studentStockView(),
+    representatives: representativesFor(student.student_no),
+    pickup_window_days: pickupWindowDays(),
     settings: settingsFor("student"),
   });
 });
@@ -333,21 +432,25 @@ router.get("/me/overview", (req, res) => {
 router.get("/students", requireStaff, (req, res) => {
   const q = text(req.query.q, 80);
   const limit = Math.min(Number(req.query.limit) || 60, 200);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
   const params = [];
   let where = "";
   if (q) {
     where = "WHERE s.student_no LIKE ? OR s.full_name LIKE ? OR s.program LIKE ?";
     params.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
+  const totalRow = db
+    .prepare(`SELECT COUNT(*) AS n FROM students s ${where}`)
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT ${STUDENT_COLUMNS}
          FROM students s
          ${where}
         ORDER BY s.full_name
-        LIMIT ?`
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
+    .all(...params, limit, offset);
   const scope = deskScope(req.user.role);
   const scoped = rows.map((row) =>
     scope === "documents"
@@ -356,7 +459,7 @@ router.get("/students", requireStaff, (req, res) => {
         ? { ...row, ready_documents: 0, pending_documents: 0 }
         : row
   );
-  res.json({ students: scoped, total: scoped.length });
+  res.json({ students: scoped, total: totalRow?.n ?? scoped.length });
 });
 
 router.get("/students/:studentNo", (req, res) => {
@@ -368,6 +471,7 @@ router.get("/students/:studentNo", (req, res) => {
     documents: scope === "uniforms" ? [] : getDocuments(student.student_no),
     uniforms: scope === "documents" ? [] : getUniforms(student.student_no),
     account: accountSummary(student.student_no),
+    representatives: representativesFor(student.student_no),
     can_manage: req.user.role !== "student",
     scope,
   });
@@ -381,6 +485,11 @@ router.post("/students", requireRole("registrar", "custodian", "admin"), (req, r
   assert(studentNo, 400, "Student number is required.");
   assert(/^[A-Za-z0-9-]+$/.test(studentNo), 400, "Student number may only contain letters, numbers and dashes.");
   assert(fullName, 400, "Full name is required.");
+  assert(
+    looksLikeRealName(fullName),
+    400,
+    "Enter a real full name with a first name and a last name. Random letters are not accepted."
+  );
   assert(!findStudent(studentNo), 409, "A student with that student number already exists.");
 
   if (req.body?.create_account && req.user.role !== "custodian") {
@@ -435,6 +544,11 @@ router.patch("/students/:studentNo", requireRole("registrar", "admin"), (req, re
   const student = requireStudent(req.params.studentNo, req.user);
   const fullName = req.body?.full_name !== undefined ? text(req.body.full_name, 80) : student.full_name;
   assert(fullName, 400, "Full name cannot be empty.");
+  assert(
+    looksLikeRealName(fullName),
+    400,
+    "Enter a real full name with a first name and a last name. Random letters are not accepted."
+  );
   const email = req.body?.email !== undefined ? text(req.body.email, 120) : student.email;
   if (email) assert(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 400, "Enter a valid email address.");
 
@@ -594,6 +708,10 @@ router.post("/students/import", requireRole("registrar", "admin"), (req, res) =>
         errors.push(`Line ${line}: student_no and full_name are required.`);
         continue;
       }
+      if (!looksLikeRealName(fullName)) {
+        errors.push(`Line ${line}: enter a real full name with a first name and a last name.`);
+        continue;
+      }
       const existing = findStudent(studentNo);
       if (existing) {
         db.prepare(
@@ -681,7 +799,8 @@ router.get("/documents", requireRole("registrar", "admin"), (req, res) => {
   const status = text(req.query.status, 20);
   const studentNo = text(req.query.student_no, 40);
   const type = text(req.query.type, 60);
-  const limit = Math.min(Number(req.query.limit) || 200, 500);
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
 
   const where = [];
   const params = [];
@@ -702,19 +821,39 @@ router.get("/documents", requireRole("registrar", "admin"), (req, res) => {
     params.push(type);
   }
 
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const totalRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+         FROM documents d
+         JOIN students s ON s.student_no = d.student_no
+        ${whereSql}`
+    )
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT d.*, s.full_name, s.program
          FROM documents d
          JOIN students s ON s.student_no = d.student_no
-        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-        ORDER BY
-          CASE d.status WHEN 'ready' THEN 0 WHEN 'processing' THEN 1 WHEN 'requested' THEN 2 ELSE 3 END,
-          COALESCE(d.date_requested, '') DESC, d.id DESC
-        LIMIT ?`
+        ${whereSql}
+        ORDER BY COALESCE(d.date_requested, '') DESC, d.id DESC
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
-  res.json({ documents: rows });
+    .all(...params, limit, offset);
+  res.json({ documents: rows, total: totalRow?.n ?? rows.length });
+});
+
+router.get("/documents/:id", requireRole("registrar", "admin"), (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT d.*, s.full_name, s.program
+         FROM documents d
+         JOIN students s ON s.student_no = d.student_no
+        WHERE d.id = ?`
+    )
+    .get(req.params.id);
+  assert(row, 404, "Document record not found.");
+  res.json({ document: row });
 });
 
 function readDocumentBody(body, current = {}) {
@@ -735,36 +874,44 @@ function readDocumentBody(body, current = {}) {
 
   if (["ready", "claimed"].includes(status) && !dateReady) dateReady = todayString();
   if (status === "requested" && !dateRequested) dateRequested = todayString();
+  assert(
+    !dateRequested || !dateReady || dateReady >= dateRequested,
+    400,
+    "Date ready cannot be before the date requested."
+  );
 
   return { docType, status, dateRequested, dateReady, remarks: body.remarks !== undefined ? text(body.remarks, 500) : current.remarks ?? null };
 }
 
-router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => {
-  const current = db.prepare("SELECT * FROM documents WHERE id = ?").get(req.params.id);
+/* One place changes a document, so a normal update and an undo behave the same
+   way: same timeline row, same student notice, same stock-free rules. */
+function applyDocumentPatch(user, id, body) {
+  const current = db.prepare("SELECT * FROM documents WHERE id = ?").get(id);
   assert(current, 404, "Document record not found.");
-  const data = readDocumentBody(req.body, current);
+  const data = readDocumentBody(body || {}, current);
   const now = new Date().toISOString();
+  const actor = actorName(user);
   db.prepare(
     `UPDATE documents
         SET doc_type = ?, status = ?, date_requested = ?, date_ready = ?, remarks = ?, updated_by = ?, updated_at = ?
       WHERE id = ?`
-  ).run(
-    data.docType,
-    data.status,
-    data.dateRequested,
-    data.dateReady,
-    data.remarks,
-    actorName(req.user),
-    now,
-    current.id
-  );
+  ).run(data.docType, data.status, data.dateRequested, data.dateReady, data.remarks, actor, now, current.id);
   if (current.status !== data.status) {
+    const change = recordStatusChange({
+      entity: "document",
+      entityId: current.id,
+      studentNo: current.student_no,
+      fromStatus: current.status,
+      toStatus: data.status,
+      actor,
+    });
     logActivity({
-      actor: actorName(req.user),
+      actor,
       action: `marked document ${data.status}`,
       entity: "document",
       entityId: current.id,
       detail: `${current.student_no} · ${data.docType}`,
+      undoId: change.id,
     });
     logStatusTimeline({
       entity: "document",
@@ -773,7 +920,7 @@ router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => 
       status: data.status,
       title: `${data.docType}: ${data.status}`,
       description: data.remarks,
-      actor: actorName(req.user),
+      actor,
     });
     notifyStudent(current.student_no, {
       title: `Document ${data.status}`,
@@ -782,8 +929,32 @@ router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => 
       entity: "document",
       entityId: current.id,
     });
+    if (data.status === "ready") {
+      const student = db.prepare("SELECT full_name, email FROM students WHERE student_no = ?").get(current.student_no);
+      sendReadyNotice({
+        to: student?.email,
+        name: student?.full_name,
+        item: data.docType,
+        office: "Registrar's Office",
+        pickupNote: getSetting("pickup_note"),
+      });
+    }
+    if (data.status === "claimed") {
+      createClaimReceipt({
+        entityType: "document",
+        requestId: current.id,
+        studentNo: current.student_no,
+        itemDescription: data.docType,
+        office: "Registrar's Office",
+        releasedBy: actor,
+      });
+    }
   }
-  res.json({ document: db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id) });
+  return db.prepare("SELECT * FROM documents WHERE id = ?").get(current.id);
+}
+
+router.patch("/documents/:id", requireRole("registrar", "admin"), (req, res) => {
+  res.json({ document: applyDocumentPatch(req.user, req.params.id, req.body) });
 });
 
 // Cancelling is its own action so registrar staff can withdraw a request without
@@ -794,17 +965,27 @@ router.post("/documents/:id/cancel", requireRole("registrar", "admin"), (req, re
   assert(current.status !== "claimed", 409, "A claimed document cannot be cancelled — the student already picked it up.");
   assert(current.status !== "cancelled", 409, "This document request is already cancelled.");
   const now = new Date().toISOString();
+  const actor = actorName(req.user);
   db.prepare("UPDATE documents SET status = 'cancelled', updated_by = ?, updated_at = ? WHERE id = ?").run(
-    actorName(req.user),
+    actor,
     now,
     current.id
   );
+  const change = recordStatusChange({
+    entity: "document",
+    entityId: current.id,
+    studentNo: current.student_no,
+    fromStatus: current.status,
+    toStatus: "cancelled",
+    actor,
+  });
   logActivity({
-    actor: actorName(req.user),
+    actor,
     action: "cancelled document record",
     entity: "document",
     entityId: current.id,
     detail: `${current.student_no} · ${current.doc_type}`,
+    undoId: change.id,
   });
   logStatusTimeline({
     entity: "document",
@@ -834,7 +1015,8 @@ router.get("/uniforms", requireRole("custodian", "admin"), (req, res) => {
   const status = text(req.query.status, 20);
   const category = text(req.query.category, 20);
   const studentNo = text(req.query.student_no, 40);
-  const limit = Math.min(Number(req.query.limit) || 200, 500);
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  const offset = Math.max(0, Number(req.query.offset) || 0);
 
   const where = [];
   const params = [];
@@ -855,19 +1037,41 @@ router.get("/uniforms", requireRole("custodian", "admin"), (req, res) => {
     params.push(studentNo);
   }
 
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const totalRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+         FROM uniform_orders u
+         JOIN students s ON s.student_no = u.student_no
+        ${whereSql}`
+    )
+    .get(...params);
   const rows = db
     .prepare(
       `SELECT u.*, s.full_name, s.program
          FROM uniform_orders u
          JOIN students s ON s.student_no = u.student_no
-        ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ${whereSql}
         ORDER BY
           CASE u.status WHEN 'ready' THEN 0 WHEN 'ordered' THEN 1 ELSE 2 END,
           u.date_ordered DESC, u.id DESC
-        LIMIT ?`
+        LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
-  res.json({ uniforms: rows });
+    .all(...params, limit, offset);
+  res.json({ uniforms: rows, total: totalRow?.n ?? rows.length });
+});
+
+router.get("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT u.*, s.full_name, s.program
+         FROM uniform_orders u
+         JOIN students s ON s.student_no = u.student_no
+        WHERE u.id = ?`
+    )
+    .get(req.params.id);
+  assert(row, 404, "Uniform order not found.");
+  res.json({ uniform: row });
 });
 
 function readUniformBody(body, current = {}) {
@@ -983,15 +1187,16 @@ router.post("/uniforms", requireRole("custodian", "admin"), (req, res) => {
   res.status(201).json({ uniform: created });
 });
 
-router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
+function applyUniformPatch(user, id, body) {
   // The shelf and the order row move together: a rejected deduction must not
   // leave an order marked as handed over, and a failed update must not leave
   // the stock short.
-  const uniform = transaction(() => {
-    const current = db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(req.params.id);
+  return transaction(() => {
+    const current = db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(id);
     assert(current, 404, "Uniform order not found.");
-    const data = readUniformBody(req.body, current);
+    const data = readUniformBody(body || {}, current);
     const now = new Date().toISOString();
+    const actor = actorName(user);
 
     const wasDeducted = Boolean(current.inventory_deducted);
     const oldQuantity = Math.max(1, Number(current.quantity) || 1);
@@ -1042,14 +1247,25 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
       data.timeOrdered,
       data.remarks,
       deducted,
-      actorName(req.user),
+      actor,
       now,
       current.id
     );
 
     if (current.status !== data.status || current.tailoring_status !== data.tailoring) {
+      const change =
+        current.status !== data.status
+          ? recordStatusChange({
+              entity: "uniform",
+              entityId: current.id,
+              studentNo: current.student_no,
+              fromStatus: current.status,
+              toStatus: data.status,
+              actor,
+            })
+          : null;
       logActivity({
-        actor: actorName(req.user),
+        actor,
         action:
           current.status !== data.status
             ? `marked uniform ${data.status}`
@@ -1057,6 +1273,7 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
         entity: "uniform",
         entityId: current.id,
         detail: `${current.student_no} · ${data.category}${data.item ? ` ${data.item}` : ""}`,
+        undoId: change ? change.id : null,
       });
       if (current.status !== data.status) {
         logStatusTimeline({
@@ -1066,7 +1283,7 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
           status: data.status,
           title: `${data.category}${data.item ? ` ${data.item}` : ""}: ${data.status}`,
           description: data.remarks,
-          actor: actorName(req.user),
+          actor,
         });
         notifyStudent(current.student_no, {
           title: `Uniform order ${data.status}`,
@@ -1075,12 +1292,35 @@ router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
           entity: "uniform",
           entityId: current.id,
         });
+        if (data.status === "ready") {
+          const student = db.prepare("SELECT full_name, email FROM students WHERE student_no = ?").get(current.student_no);
+          sendReadyNotice({
+            to: student?.email,
+            name: student?.full_name,
+            item: `${data.category}${data.item ? ` ${data.item}` : ""}`,
+            office: "Property Office",
+            pickupNote: getSetting("pickup_note"),
+          });
+        }
+        if (data.status === "claimed") {
+          createClaimReceipt({
+            entityType: "uniform",
+            requestId: current.id,
+            studentNo: current.student_no,
+            itemDescription: `${data.category}${data.item ? ` ${data.item}` : ""}${data.size ? ` · ${data.size}` : ""}`,
+            office: "Property Office",
+            releasedBy: actor,
+          });
+        }
       }
     }
 
     return db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(current.id);
   });
-  res.json({ uniform });
+}
+
+router.patch("/uniforms/:id", requireRole("custodian", "admin"), (req, res) => {
+  res.json({ uniform: applyUniformPatch(req.user, req.params.id, req.body) });
 });
 
 router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res) => {
@@ -1089,6 +1329,7 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
   assert(current.status !== "claimed", 409, "A claimed uniform cannot be cancelled — the student already picked it up.");
   assert(current.status !== "cancelled", 409, "This uniform order is already cancelled.");
   const now = new Date().toISOString();
+  const actor = actorName(req.user);
   const uniform = transaction(() => {
     // If the cancelled order was still holding a P.E. piece, it goes back on
     // the shelf in the same unit of work as the status change.
@@ -1097,13 +1338,22 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
     }
     db.prepare(
       "UPDATE uniform_orders SET status = 'cancelled', tailoring_status = NULL, inventory_deducted = 0, updated_by = ?, updated_at = ? WHERE id = ?"
-    ).run(actorName(req.user), now, current.id);
+    ).run(actor, now, current.id);
+    const change = recordStatusChange({
+      entity: "uniform",
+      entityId: current.id,
+      studentNo: current.student_no,
+      fromStatus: current.status,
+      toStatus: "cancelled",
+      actor,
+    });
     logActivity({
-      actor: actorName(req.user),
+      actor,
       action: "cancelled uniform order",
       entity: "uniform",
       entityId: current.id,
       detail: `${current.student_no} · ${current.category}${current.item ? ` ${current.item}` : ""}${current.size ? ` · ${current.size}` : ""}`,
+      undoId: change.id,
     });
     logStatusTimeline({
       entity: "uniform",
@@ -1112,7 +1362,7 @@ router.post("/uniforms/:id/cancel", requireRole("custodian", "admin"), (req, res
       status: "cancelled",
       title: `${current.category}${current.item ? ` ${current.item}` : ""}: cancelled`,
       description: current.remarks,
-      actor: actorName(req.user),
+      actor,
     });
     notifyStudent(current.student_no, {
       title: "Uniform order cancelled",
@@ -1140,9 +1390,15 @@ function readInventoryTarget(req) {
 }
 
 router.get("/inventory", requireRole("custodian", "admin"), (_req, res) => {
-  const groups = inventoryGroups();
+  const groups = inventoryForecast(inventoryGroups());
   const total = groups.reduce((sum, group) => sum + group.total, 0);
-  res.json({ groups, total, low_stock: lowStockRows(), settings: settingsFor("admin") });
+  res.json({
+    groups,
+    total,
+    low_stock: lowStockRows(),
+    reorder: groups.flatMap((group) => group.sizes.filter((entry) => entry.reorder)),
+    settings: settingsFor("admin"),
+  });
 });
 
 router.post("/inventory", requireRole("custodian", "admin"), (req, res) => {
@@ -1292,7 +1548,12 @@ router.get("/activity", requireStaff, (req, res) => {
   const scope = deskScope(req.user.role);
   const hiddenEntity = scope === "documents" ? "uniform" : scope === "uniforms" ? "document" : null;
   const rows = db
-    .prepare("SELECT * FROM activity_log ORDER BY id DESC LIMIT ?")
+    .prepare(
+      `SELECT a.*, sc.undone_at AS undo_undone_at
+         FROM activity_log a
+         LEFT JOIN status_changes sc ON sc.id = a.undo_id
+        ORDER BY a.id DESC LIMIT ?`
+    )
     .all(hiddenEntity ? 200 : limit)
     .filter((entry) => !hiddenEntity || entry.entity !== hiddenEntity)
     .slice(0, limit);
@@ -1308,13 +1569,26 @@ router.get("/settings", (req, res) => {
 });
 
 router.patch("/settings", requireRole("admin"), (req, res) => {
-  const allowed = ["school_year", "semester", "tailoring_open", "default_student_password", "pickup_note", "office_hours"];
+  const allowed = [
+    "school_year",
+    "semester",
+    "tailoring_open",
+    "default_student_password",
+    "pickup_note",
+    "office_hours",
+    "pickup_window_days",
+    "reminder_days",
+  ];
   const updates = [];
   for (const key of allowed) {
     if (req.body?.[key] === undefined) continue;
     const value = String(req.body[key]).trim();
     if (key === "default_student_password") assert(value.length >= 6, 400, "Default password must be at least 6 characters.");
-    if (key === "tailoring_open") {
+    if (key === "pickup_window_days" || key === "reminder_days") {
+      const n = Number(value);
+      assert(Number.isInteger(n) && n >= 1 && n <= 365, 400, "Day counts must be between 1 and 365.");
+      setSetting(key, String(n));
+    } else if (key === "tailoring_open") {
       assert(["0", "1", "true", "false"].includes(value), 400, "Toggle values must be true or false.");
       setSetting(key, value === "1" || value === "true" ? "1" : "0");
     } else {
@@ -1465,7 +1739,13 @@ router.delete("/users/:id", requireRole("admin"), (req, res) => {
 /* CSV helper                                                          */
 /* ------------------------------------------------------------------ */
 
-function parseCsv(input) {
+const ROSTER_COLUMNS = ["student_no", "full_name", "program", "year_level", "section", "email"];
+const DOCUMENT_IMPORT_COLUMNS = ["student_no", "doc_type", "status", "date_requested", "date_ready", "remarks"];
+const UNIFORM_IMPORT_COLUMNS = ["student_no", "category", "item", "size", "status", "date_ordered", "remarks"];
+
+/* Rows without a header row are read in the order the import screen shows,
+   so a pasted table of bare rows still lands in the right columns. */
+function parseCsv(input, fallbackColumns = ROSTER_COLUMNS) {
   const rows = [];
   let row = [];
   let field = "";
@@ -1506,7 +1786,7 @@ function parseCsv(input) {
   const hasHeader = header.some((h) => ["student_no", "student_number"].includes(h));
   const columns = hasHeader
     ? header.map((h) => (h === "student_number" ? "student_no" : h))
-    : ["student_no", "full_name", "program", "year_level", "section", "email"];
+    : fallbackColumns;
   const dataRows = hasHeader ? rows.slice(1) : rows;
 
   return dataRows.map((cells) => {
@@ -1756,6 +2036,63 @@ router.get(
 );
 
 /* ------------------------------------------------------------------ */
+/* Claim slips                                                         */
+/* ------------------------------------------------------------------ */
+
+router.get("/receipts/:entity/:id", requireStaff, (req, res) => {
+  const entity = String(req.params.entity);
+  assert(["document", "uniform"].includes(entity), 400, "Claim slips exist for documents and uniforms only.");
+  const scope = deskScope(req.user.role);
+  assert(
+    scope === "all" || (scope === "documents" && entity === "document") || (scope === "uniforms" && entity === "uniform"),
+    403,
+    "That claim slip belongs to the other office."
+  );
+  let row = db
+    .prepare("SELECT * FROM claim_receipts WHERE entity_type = ? AND entity_id = ? ORDER BY id DESC LIMIT 1")
+    .get(entity, req.params.id);
+
+  // Items claimed before claim slips existed still deserve a slip. Build one
+  // from the record itself, once, instead of making staff mark it Claimed again.
+  if (!row) {
+    const id = Number(req.params.id);
+    const record =
+      entity === "document"
+        ? db.prepare("SELECT * FROM documents WHERE id = ?").get(id)
+        : db.prepare("SELECT * FROM uniform_orders WHERE id = ?").get(id);
+    assert(record, 404, "Record not found.");
+    assert(record.status === "claimed", 409, "Mark this record Claimed first, then print the slip.");
+    row = createClaimReceipt({
+      entityType: entity,
+      requestId: id,
+      studentNo: record.student_no,
+      itemDescription:
+        entity === "document"
+          ? record.doc_type
+          : `${record.category}${record.item ? ` ${record.item}` : ""}${record.size ? ` · ${record.size}` : ""}`,
+      office: entity === "document" ? "Registrar's Office" : "Property Office",
+      releasedBy: record.updated_by || record.encoded_by || "Staff",
+    });
+  }
+  // The slip also carries the hold deadline and the person on file, so the
+  // counter can check both without opening another screen.
+  const record =
+    entity === "document"
+      ? db.prepare("SELECT date_ready, updated_at FROM documents WHERE id = ?").get(row.entity_id)
+      : db.prepare("SELECT updated_at FROM uniform_orders WHERE id = ?").get(row.entity_id);
+  const representative = representativesFor(row.student_no)[0] || null;
+  res.json({
+    receipt: {
+      ...row,
+      pickup_until: pickupDeadline(record?.date_ready || record?.updated_at || row.released_at),
+      representative: representative
+        ? { name: representative.representative_name, id_number: representative.representative_id_number }
+        : null,
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* QR Token Generation                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1770,21 +2107,36 @@ router.post('/qr/student', requireAuth, (req, res) => {
   const studentNo = req.user.student_no;
   assert(studentNo, 403, 'Student identity required.');
 
-  // Find the student's eligible ready request
-  let request;
-  let entityType;
+  // A student can have several ready items, so the request may name one. With
+  // no target the newest ready record is used, which is the old behaviour.
+  const wantedType = text(req.body?.entity_type, 20);
+  const wantedId = Number(req.body?.entity_id) || null;
+  let request = null;
+  let entityType = null;
 
-  // Check documents first
-  const doc = db.prepare("SELECT * FROM documents WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
-  if (doc) {
-    request = doc;
-    entityType = 'document';
+  if (wantedType || wantedId) {
+    assert(['document', 'uniform'].includes(wantedType), 400, 'Choose a document or uniform pass.');
+    assert(wantedId, 400, 'Choose the ready item for this pass.');
+    entityType = wantedType;
+    request =
+      wantedType === 'document'
+        ? db.prepare('SELECT * FROM documents WHERE id = ? AND student_no = ?').get(wantedId, studentNo)
+        : db.prepare('SELECT * FROM uniform_orders WHERE id = ? AND student_no = ?').get(wantedId, studentNo);
+    assert(request, 404, 'That request is not on your account.');
+    assert(request.status === 'ready', 400, 'That item is not ready for pick-up yet.');
   } else {
-    // Check uniforms
-    const uniform = db.prepare("SELECT * FROM uniform_orders WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
-    if (uniform) {
-      request = uniform;
-      entityType = 'uniform';
+    // Check documents first
+    const doc = db.prepare("SELECT * FROM documents WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+    if (doc) {
+      request = doc;
+      entityType = 'document';
+    } else {
+      // Check uniforms
+      const uniform = db.prepare("SELECT * FROM uniform_orders WHERE student_no = ? AND status = 'ready' ORDER BY id DESC").get(studentNo);
+      if (uniform) {
+        request = uniform;
+        entityType = 'uniform';
+      }
     }
   }
 
@@ -1802,12 +2154,13 @@ router.post('/qr/student', requireAuth, (req, res) => {
   const { rawToken, tokenHash } = generateQrToken();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours
 
+  // Retire the previous active pass first: doing it after the insert would
+  // also mark the brand-new token as used, because it is still unused then.
+  db.prepare("UPDATE qr_tokens SET used_at = ? WHERE entity_type = ? AND entity_id = ? AND used_at IS NULL").run(new Date().toISOString(), entityType, request.id);
+
   db.prepare(
     `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(tokenHash, entityType, request.id, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
-
-  // If there was a previous active token for this request, invalidate it
-  db.prepare("UPDATE qr_tokens SET used_at = ? WHERE entity_type = ? AND entity_id = ? AND used_at IS NULL").run(new Date().toISOString(), entityType, request.id);
+  ).run(tokenHash, entityType, request.id, studentNo, entityType === 'uniform' ? 'Property Office' : "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
 
   logActivity({
     actor: actorName(req.user),
@@ -1851,7 +2204,7 @@ router.post('/qr/generate', requireStaff, (req, res) => {
 
   db.prepare(
     `INSERT INTO qr_tokens (token_hash, entity_type, entity_id, student_no, office, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(tokenHash, entityType, entityId, studentNo, "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
+  ).run(tokenHash, entityType, entityId, studentNo, entityType === 'uniform' ? 'Property Office' : "Registrar's Office", expiresAt, new Date().toISOString(), actorName(req.user));
 
   logActivity({
     actor: actorName(req.user),
@@ -1862,6 +2215,576 @@ router.post('/qr/generate', requireStaff, (req, res) => {
   });
 
   res.json({ token: rawToken, expires_at: expiresAt, entity_type: entityType, entity_id: entityId });
+});
+
+/* ------------------------------------------------------------------ */
+/* Pick-up pass checking (the staff side of the QR pass)               */
+/* ------------------------------------------------------------------ */
+
+// A student pass is a random token. Only its hash is stored, so a leaked
+// database cannot be turned back into working passes.
+function tokenHashOf(raw) {
+  return createHash('sha256').update(String(raw)).digest('hex');
+}
+
+/* POST /api/qr/verify - a staff member checks a student's pass, then the
+   normal record screen opens and the usual Claimed action releases the item.
+   The pass is single use: a second scan is refused. */
+router.post('/qr/verify', requireStaff, (req, res) => {
+  const raw = text(req.body?.token, 200);
+  assert(raw, 400, 'Scan or paste the student pass code.');
+
+  const row = db.prepare('SELECT * FROM qr_tokens WHERE token_hash = ?').get(tokenHashOf(raw));
+  assert(row, 404, 'That pick-up pass is not valid.');
+  assert(!row.used_at, 409, 'That pick-up pass was already used.');
+  assert(Date.parse(row.expires_at) > Date.now(), 409, 'That pick-up pass has expired. Ask the student to show a new pass.');
+
+  // Each desk only releases its own work, the same rule the list routes use.
+  const scope = deskScope(req.user.role);
+  assert(
+    scope === 'all' || (scope === 'documents' && row.entity_type === 'document') || (scope === 'uniforms' && row.entity_type === 'uniform'),
+    403,
+    'That pass belongs to the other office.'
+  );
+
+  const record =
+    row.entity_type === 'document'
+      ? db
+          .prepare(
+            `SELECT d.*, s.full_name, s.program FROM documents d
+               JOIN students s ON s.student_no = d.student_no WHERE d.id = ?`
+          )
+          .get(row.entity_id)
+      : db
+          .prepare(
+            `SELECT u.*, s.full_name, s.program FROM uniform_orders u
+               JOIN students s ON s.student_no = u.student_no WHERE u.id = ?`
+          )
+          .get(row.entity_id);
+
+  assert(record, 404, 'The request on this pass no longer exists.');
+  assert(record.status === 'ready', 409, 'That item is not ready for pick-up any more.');
+
+  db.prepare('UPDATE qr_tokens SET used_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+  logActivity({
+    actor: actorName(req.user),
+    action: 'checked QR pass',
+    entity: row.entity_type,
+    entityId: String(row.entity_id),
+    detail: `${row.student_no} · pass checked, ready to release`,
+  });
+
+  res.json({
+    entity_type: row.entity_type,
+    entity_id: row.entity_id,
+    student_no: row.student_no,
+    full_name: record.full_name,
+    record,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Authorized representatives                                          */
+/* ------------------------------------------------------------------ */
+
+// A student can name the person who may collect an item for them. The counter
+// sees that name on the record and on the printed slip.
+router.get("/representatives", (req, res) => {
+  const studentNo =
+    req.user.role === "student" ? req.user.student_no : text(req.query.student_no, 40);
+  assert(studentNo, 400, "Choose a student.");
+  requireStudent(studentNo, req.user);
+  res.json({ representatives: representativesFor(studentNo) });
+});
+
+router.post("/representatives", (req, res) => {
+  const studentNo =
+    req.user.role === "student" ? req.user.student_no : text(req.body?.student_no, 40);
+  assert(studentNo, 400, "Choose a student.");
+  if (req.user.role === "student") {
+    assert(req.user.student_no === studentNo, 403, "You can only add a person to your own account.");
+  } else {
+    assert(["registrar", "custodian", "admin"].includes(req.user.role), 403, "Staff access required.");
+  }
+  const student = findStudent(studentNo);
+  assert(student, 404, "Student record not found.");
+
+  const name = text(req.body?.representative_name, 80);
+  assert(name, 400, "Enter the representative's full name.");
+  assert(
+    looksLikeRealName(name),
+    400,
+    "Enter the representative's real full name, with a first name and a last name."
+  );
+  const idNumber = text(req.body?.representative_id_number, 60) || null;
+  const notes = text(req.body?.notes, 200) || null;
+  const now = new Date().toISOString();
+  const info = db
+    .prepare(
+      `INSERT INTO representative_auths
+        (student_no, representative_name, representative_id_number, status, notes, created_at, updated_at)
+       VALUES (?, ?, ?, 'approved', ?, ?, ?)`
+    )
+    .run(student.student_no, name, idNumber, notes, now, now);
+  const representative = db
+    .prepare("SELECT * FROM representative_auths WHERE id = ?")
+    .get(info.lastInsertRowid);
+  logActivity({
+    actor: actorName(req.user),
+    action: "named a representative",
+    entity: "student",
+    entityId: student.student_no,
+    detail: `${student.full_name} · ${name}`,
+  });
+  res.status(201).json({ representative });
+});
+
+router.delete("/representatives/:id", (req, res) => {
+  const row = db.prepare("SELECT * FROM representative_auths WHERE id = ?").get(req.params.id);
+  assert(row, 404, "That representative was not found.");
+  if (req.user.role === "student") {
+    assert(row.student_no === req.user.student_no, 403, "You can only remove a person from your own account.");
+  }
+  db.prepare("DELETE FROM representative_auths WHERE id = ?").run(row.id);
+  logActivity({
+    actor: actorName(req.user),
+    action: "removed a representative",
+    entity: "student",
+    entityId: row.student_no,
+    detail: row.representative_name,
+  });
+  res.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Bulk record import                                                  */
+/* ------------------------------------------------------------------ */
+
+/* One paste creates many records at once, the same way the roster import works.
+   A bad line is reported and skipped; it never blocks the good lines. */
+router.post("/documents/import", requireRole("registrar", "admin"), (req, res) => {
+  const csv = String(req.body?.csv ?? "");
+  assert(csv.trim(), 400, "Paste CSV rows or choose a CSV file first.");
+  const rows = parseCsv(csv, DOCUMENT_IMPORT_COLUMNS);
+  assert(rows.length > 0, 400, "No data rows were found.");
+  assert(rows.length <= 500, 400, "Import at most 500 records at a time.");
+
+  const errors = [];
+  let created = 0;
+  const actor = actorName(req.user);
+  const now = new Date().toISOString();
+
+  db.exec("BEGIN");
+  try {
+    for (const [index, row] of rows.entries()) {
+      const line = index + 2;
+      const studentNo = text(row.student_no, 40);
+      const student = studentNo ? findStudent(studentNo) : null;
+      if (!student) {
+        errors.push(`Line ${line}: student ${studentNo || "(blank)"} is not on the roster.`);
+        continue;
+      }
+      const docType = text(row.doc_type, 60);
+      if (!DOC_TYPES.includes(docType)) {
+        errors.push(`Line ${line}: doc_type must be one of ${DOC_TYPES.join(", ")}.`);
+        continue;
+      }
+      const status = (text(row.status, 20) || "requested").toLowerCase();
+      if (!DOC_STATUSES.includes(status)) {
+        errors.push(`Line ${line}: status must be one of ${DOC_STATUSES.join(", ")}.`);
+        continue;
+      }
+      let dateRequested;
+      let dateReady;
+      try {
+        dateRequested = row.date_requested ? dateValue(row.date_requested, "Date requested") : todayString();
+        dateReady = row.date_ready ? dateValue(row.date_ready, "Date ready") : null;
+      } catch (err) {
+        errors.push(`Line ${line}: ${err.message}`);
+        continue;
+      }
+      if (dateReady && dateReady < dateRequested) {
+        errors.push(`Line ${line}: date ready is before date requested.`);
+        continue;
+      }
+      if (["ready", "claimed"].includes(status) && !dateReady) dateReady = todayString();
+      const info = db
+        .prepare(
+          `INSERT INTO documents
+            (student_no, doc_type, status, date_requested, date_ready, remarks, encoded_by, updated_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          student.student_no,
+          docType,
+          status,
+          dateRequested,
+          dateReady,
+          text(row.remarks, 500) || null,
+          actor,
+          actor,
+          now,
+          now
+        );
+      const id = Number(info.lastInsertRowid);
+      logActivity({
+        actor,
+        action: "imported document record",
+        entity: "document",
+        entityId: id,
+        detail: `${student.student_no} · ${docType} · ${status}`,
+      });
+      logStatusTimeline({
+        entity: "document",
+        entityId: id,
+        studentNo: student.student_no,
+        status,
+        title: `${docType}: ${status} (imported)`,
+        actor,
+      });
+      if (status === "claimed") {
+        createClaimReceipt({
+          entityType: "document",
+          requestId: id,
+          studentNo: student.student_no,
+          itemDescription: docType,
+          office: "Registrar's Office",
+          releasedBy: actor,
+        });
+      }
+      created += 1;
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  logActivity({
+    actor,
+    action: "imported document records",
+    entity: "document",
+    detail: `${created} added, ${errors.length} skipped`,
+  });
+  res.status(201).json({ created, errors });
+});
+
+router.post("/uniforms/import", requireRole("custodian", "admin"), (req, res) => {
+  const csv = String(req.body?.csv ?? "");
+  assert(csv.trim(), 400, "Paste CSV rows or choose a CSV file first.");
+  const rows = parseCsv(csv, UNIFORM_IMPORT_COLUMNS);
+  assert(rows.length > 0, 400, "No data rows were found.");
+  assert(rows.length <= 500, 400, "Import at most 500 records at a time.");
+
+  const errors = [];
+  let created = 0;
+  const actor = actorName(req.user);
+  const now = new Date().toISOString();
+  // Imported orders never move stock: a past claim is already counted in the
+  // shelf total. New orders and ready items are the useful rows here.
+  const allowedStatuses = ["ordered", "ready", "cancelled"];
+
+  db.exec("BEGIN");
+  try {
+    for (const [index, row] of rows.entries()) {
+      const line = index + 2;
+      const studentNo = text(row.student_no, 40);
+      const student = studentNo ? findStudent(studentNo) : null;
+      if (!student) {
+        errors.push(`Line ${line}: student ${studentNo || "(blank)"} is not on the roster.`);
+        continue;
+      }
+      const category = text(row.category, 20);
+      if (!CATEGORIES.includes(category)) {
+        errors.push(`Line ${line}: category must be PE, General or Nursing.`);
+        continue;
+      }
+      const status = (text(row.status, 20) || "ordered").toLowerCase();
+      if (!allowedStatuses.includes(status)) {
+        errors.push(`Line ${line}: status must be ordered, ready or cancelled.`);
+        continue;
+      }
+      let item = null;
+      let size = null;
+      if (category === "PE") {
+        item = text(row.item, 20);
+        size = text(row.size, 10).toUpperCase();
+        if (!PE_ITEM_NAMES.includes(item)) {
+          errors.push(`Line ${line}: item must be Pants or Shirt.`);
+          continue;
+        }
+        if (!PE_ITEM_SIZES[item].includes(size)) {
+          errors.push(`Line ${line}: ${item} sizes are ${sizeRangeLabel(item)} only.`);
+          continue;
+        }
+      }
+      let dateOrdered;
+      let timeOrdered;
+      try {
+        dateOrdered = row.date_ordered ? dateValue(row.date_ordered, "Date ordered") : todayString();
+        timeOrdered = row.time_ordered ? timeValue(row.time_ordered, "Time ordered") : nowTimeString();
+      } catch (err) {
+        errors.push(`Line ${line}: ${err.message}`);
+        continue;
+      }
+      const info = db
+        .prepare(
+          `INSERT INTO uniform_orders
+            (student_no, category, item, size, quantity, status, tailoring_status, date_ordered, time_ordered,
+             remarks, encoded_by, updated_by, inventory_deducted, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+        )
+        .run(
+          student.student_no,
+          category,
+          item,
+          size,
+          1,
+          status,
+          category === "PE" ? null : "queued",
+          dateOrdered,
+          timeOrdered,
+          text(row.remarks, 500) || null,
+          actor,
+          actor,
+          now,
+          now
+        );
+      const id = Number(info.lastInsertRowid);
+      logActivity({
+        actor,
+        action: "imported uniform order",
+        entity: "uniform",
+        entityId: id,
+        detail: `${student.student_no} · ${category}${item ? ` ${item}` : ""} · ${status}`,
+      });
+      logStatusTimeline({
+        entity: "uniform",
+        entityId: id,
+        studentNo: student.student_no,
+        status,
+        title: `${category}${item ? ` ${item}` : ""}: ${status} (imported)`,
+        actor,
+      });
+      created += 1;
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+
+  logActivity({
+    actor,
+    action: "imported uniform orders",
+    entity: "uniform",
+    detail: `${created} added, ${errors.length} skipped`,
+  });
+  res.status(201).json({ created, errors });
+});
+
+/* ------------------------------------------------------------------ */
+/* Queue report and daily release sheet                                */
+/* ------------------------------------------------------------------ */
+
+router.get("/reports/queue", requireStaff, (req, res) => {
+  const scope = deskScope(req.user.role);
+  const windowDays = pickupWindowDays();
+
+  const documentRows =
+    scope === "uniforms"
+      ? []
+      : db
+          .prepare(
+            `SELECT doc_type AS key,
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END) AS ready,
+                    SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
+                    SUM(CASE WHEN status IN ('requested', 'processing') THEN 1 ELSE 0 END) AS pending,
+                    ROUND(AVG(CASE WHEN status IN ('ready', 'claimed') AND date_requested IS NOT NULL
+                        THEN substring(COALESCE(date_ready, updated_at), 1, 10)::date - substring(date_requested, 1, 10)::date END), 1) AS avg_days_to_ready,
+                    ROUND(AVG(CASE WHEN status = 'claimed' AND date_ready IS NOT NULL
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ready, 1, 10)::date END), 1) AS avg_days_to_claim
+               FROM documents GROUP BY doc_type ORDER BY doc_type`
+          )
+          .all();
+
+  const uniformRows =
+    scope === "documents"
+      ? []
+      : db
+          .prepare(
+            `SELECT category AS key,
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END) AS ready,
+                    SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
+                    SUM(CASE WHEN status = 'ordered' THEN 1 ELSE 0 END) AS pending,
+                    ROUND(AVG(CASE WHEN status IN ('ready', 'claimed')
+                        THEN substring(COALESCE(updated_at, date_ordered), 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_ready,
+                    ROUND(AVG(CASE WHEN status = 'claimed'
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_claim
+               FROM uniform_orders GROUP BY category ORDER BY category`
+          )
+          .all();
+
+  const readyRows = [];
+  if (scope !== "uniforms") {
+    readyRows.push(
+      ...db
+        .prepare(
+          `SELECT 'document' AS kind, d.id, d.student_no, s.full_name, d.doc_type AS item,
+                  COALESCE(d.date_ready, d.updated_at) AS ready_since
+             FROM documents d JOIN students s ON s.student_no = d.student_no
+            WHERE d.status = 'ready'`
+        )
+        .all()
+        .map((row) => ({ ...row, office: "Registrar's Office" }))
+    );
+  }
+  if (scope !== "documents") {
+    readyRows.push(
+      ...db
+        .prepare(
+          `SELECT 'uniform' AS kind, u.id, u.student_no, s.full_name,
+                  u.category || COALESCE(' ' || u.item, '') || COALESCE(' · ' || u.size, '') AS item,
+                  u.updated_at AS ready_since
+             FROM uniform_orders u JOIN students s ON s.student_no = u.student_no
+            WHERE u.status = 'ready'`
+        )
+        .all()
+        .map((row) => ({ ...row, office: "Property Office" }))
+    );
+  }
+
+  const day = 86_400_000;
+  const oldest = readyRows
+    .map((row) => {
+      const waited = Math.max(0, Math.floor((Date.now() - Date.parse(row.ready_since)) / day));
+      return { ...row, days_waiting: waited, pickup_until: pickupDeadline(row.ready_since), overdue: waited > windowDays };
+    })
+    .sort((a, b) => b.days_waiting - a.days_waiting)
+    .slice(0, 10);
+
+  const totalsFor = (rows) =>
+    rows.reduce(
+      (sum, row) => ({
+        total: sum.total + Number(row.total || 0),
+        ready: sum.ready + Number(row.ready || 0),
+        claimed: sum.claimed + Number(row.claimed || 0),
+        pending: sum.pending + Number(row.pending || 0),
+      }),
+      { total: 0, ready: 0, claimed: 0, pending: 0 }
+    );
+
+  res.json({
+    scope,
+    window_days: windowDays,
+    documents: { rows: documentRows, totals: totalsFor(documentRows) },
+    uniforms: { rows: uniformRows, totals: totalsFor(uniformRows) },
+    oldest,
+    overdue: oldest.filter((row) => row.overdue).length,
+    generated_at: new Date().toISOString(),
+  });
+});
+
+router.get("/reports/release-sheet", requireStaff, (req, res) => {
+  const scope = deskScope(req.user.role);
+  const mode = text(req.query.mode, 10) === "ready" ? "ready" : "claimed";
+  const date = dateValue(req.query.date || todayString(), "Date") || todayString();
+  const rows = [];
+
+  if (mode === "claimed") {
+    const receipts = db
+      .prepare(
+        `SELECT r.entity_type, r.student_no, s.full_name, r.item_description AS item, r.office,
+                r.receipt_number AS reference, r.released_by, r.released_at AS at
+           FROM claim_receipts r JOIN students s ON s.student_no = r.student_no
+          WHERE substring(r.released_at, 1, 10) = ?
+          ORDER BY r.released_at`
+      )
+      .all(date);
+    for (const row of receipts) {
+      const kind = row.entity_type === "document" ? "document" : "uniform";
+      if (kind === "document" && scope === "uniforms") continue;
+      if (kind === "uniform" && scope === "documents") continue;
+      rows.push({ ...row, kind });
+    }
+  } else {
+    if (scope !== "uniforms") {
+      rows.push(
+        ...db
+          .prepare(
+            `SELECT 'document' AS kind, d.student_no, s.full_name, d.doc_type AS item,
+                    'Registrar''s Office' AS office, NULL AS reference, NULL AS released_by,
+                    COALESCE(d.date_ready, d.updated_at) AS at
+               FROM documents d JOIN students s ON s.student_no = d.student_no
+              WHERE d.status = 'ready'
+                AND substring(COALESCE(d.date_ready, d.updated_at), 1, 10) = ?
+              ORDER BY s.full_name`
+          )
+          .all(date)
+      );
+    }
+    if (scope !== "documents") {
+      rows.push(
+        ...db
+          .prepare(
+            `SELECT 'uniform' AS kind, u.student_no, s.full_name,
+                    u.category || COALESCE(' ' || u.item, '') || COALESCE(' · ' || u.size, '') AS item,
+                    'Property Office' AS office, NULL AS reference, NULL AS released_by,
+                    u.updated_at AS at
+               FROM uniform_orders u JOIN students s ON s.student_no = u.student_no
+              WHERE u.status = 'ready' AND substring(u.updated_at, 1, 10) = ?
+              ORDER BY s.full_name`
+          )
+          .all(date)
+      );
+    }
+  }
+
+  res.json({
+    mode,
+    date,
+    window_days: pickupWindowDays(),
+    rows: rows.map((row) => ({ ...row, pickup_until: mode === "ready" ? pickupDeadline(row.at) : null })),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Undo a status change                                                */
+/* ------------------------------------------------------------------ */
+
+// Restoring the previous status goes through the same update path as a normal
+// change, so the timeline, student notice and P.E. stock all stay correct.
+router.post("/undo/:id", requireStaff, (req, res) => {
+  const change = db.prepare("SELECT * FROM status_changes WHERE id = ?").get(Number(req.params.id));
+  assert(change, 404, "That change was not found.");
+  assert(!change.undone_at, 409, "That change was already undone.");
+  const scope = deskScope(req.user.role);
+  assert(
+    scope === "all" ||
+      (scope === "documents" && change.entity === "document") ||
+      (scope === "uniforms" && change.entity === "uniform"),
+    403,
+    "That change belongs to the other office."
+  );
+  const latest = db
+    .prepare(
+      "SELECT id FROM status_changes WHERE entity = ? AND entity_id = ? ORDER BY id DESC LIMIT 1"
+    )
+    .get(change.entity, change.entity_id);
+  assert(latest && latest.id === change.id, 409, "Undo the newest change for this record first.");
+
+  const updated =
+    change.entity === "document"
+      ? applyDocumentPatch(req.user, change.entity_id, { status: change.from_status })
+      : applyUniformPatch(req.user, change.entity_id, { status: change.from_status });
+  db.prepare("UPDATE status_changes SET undone_at = ? WHERE id = ?").run(
+    new Date().toISOString(),
+    change.id
+  );
+
+  res.json({ ok: true, entity: change.entity, entity_id: change.entity_id, status: updated.status });
 });
 
 export default router;

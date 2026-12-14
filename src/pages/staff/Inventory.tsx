@@ -10,6 +10,7 @@ interface InventoryResponse {
   groups: InventoryGroup[];
   total: number;
   low_stock: InventoryItem[];
+  reorder?: InventoryItem[];
   settings: SettingsMap;
 }
 
@@ -37,6 +38,7 @@ export function StaffInventory() {
   const groups = data.groups;
   const trackedSizes = groups.reduce((sum, group) => sum + group.sizes.length, 0);
   const lowCount = data.low_stock.length;
+  const reorderCount = data.reorder?.length ?? 0;
 
   async function adjust(item: PeItem, size: string, delta: number) {
     const key = `${item}-${size}`;
@@ -113,6 +115,10 @@ export function StaffInventory() {
             <div className={lowCount > 0 ? "is-low" : ""}>
               <strong>{lowCount}</strong>
               <span>low-stock sizes</span>
+            </div>
+            <div className={reorderCount > 0 ? "is-low" : ""}>
+              <strong>{reorderCount}</strong>
+              <span>reorder soon</span>
             </div>
           </div>
         </section>
@@ -206,6 +212,13 @@ export function StaffInventory() {
                     >
                       Set exact quantity
                     </button>
+                    <p className={`size-forecast ${entry.reorder ? "is-low" : ""}`}>
+                      {entry.reorder
+                        ? `Reorder: about ${entry.days_left} days of stock left`
+                        : entry.days_left === null || entry.days_left === undefined
+                          ? "No recent claims"
+                          : `About ${entry.days_left} days left at current claims`}
+                    </p>
                   </article>
                 );
               })}

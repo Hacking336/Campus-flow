@@ -48,3 +48,22 @@ PostgreSQL server and prints the `DATABASE_URL` to use.
 Use your PostgreSQL provider's backup or point-in-time restore. After a restore,
 start the API as usual; the schema check is idempotent and existing rows are
 kept.
+
+For a small deployment, `node scripts/export-data.mjs` writes every table to a
+JSON file you can keep off the server.
+
+## Rollback
+
+* **Code:** `git revert` the commit and redeploy; the API behaves as before.
+* **Back to the Java backend:** set the Render service `rootDir` to
+  `campusflow-java`, then deploy. The Java app re-seeds and deletes rows on boot.
+* **Restore data:** follow "Restore a backup" above.
+
+## Known limits
+
+* One API instance only, because the database connection pool belongs to that
+  process. To scale, use a managed pool (for example PgBouncer) first.
+* Free Render instances spin down after 15 minutes idle; the first request after
+  that waits for the boot.
+* Ready-item emails are optional. Without `RESEND_API_KEY` the server sends
+  nothing and behaves exactly as before.
