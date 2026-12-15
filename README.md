@@ -48,7 +48,21 @@ Full local string:
 postgresql://postgres:postgres@127.0.0.1:55432/campusflow
 ```
 
-Start the local database first with `./start.sh`, `start.bat` or `npm run db:local`. The extension shows no tables while the database is stopped.
+The extension shows no tables while the database is stopped. Start it first (see below).
+
+### Commands to start the database
+
+Run these in the project folder. The database command is the same on every system.
+
+| What you want | Windows (Command Prompt) | macOS / Linux |
+| --- | --- | --- |
+| Database only | `npm run db:local` | `npm run db:local` |
+| Database + API + website | `start.bat` | `./start.sh` |
+| Stop the database | `stop.bat` | `Ctrl+C` in the database window |
+
+`npm run db:local` prints the connection string and keeps running. Leave that window open.
+
+The database needs Node.js 22.5 or newer. The first start needs internet, because npm installs `embedded-postgres` and unpacks its PostgreSQL files. After that it runs with no internet.
 
 If the database is on another computer or a hosted service, use the host, port, user and password from its dashboard instead.
 
