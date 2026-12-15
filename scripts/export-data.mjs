@@ -22,7 +22,7 @@ const target = path.resolve(process.argv[2] || path.join(DATA_DIR, `export-${sta
 const tables = (
   await query(
     `SELECT table_name FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+      WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
       ORDER BY table_name`
   )
 ).rows.map((row) => row.table_name);
@@ -34,7 +34,7 @@ const payload = {
 };
 
 for (const table of tables) {
-  payload.tables[table] = (await query(`SELECT * FROM "${table}"`)).rows;
+  payload.tables[table] = (await query(`SELECT * FROM \`${table}\``)).rows;
 }
 
 fs.writeFileSync(target, JSON.stringify(payload, null, 2));
