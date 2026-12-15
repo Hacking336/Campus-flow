@@ -86,6 +86,19 @@ postgresql://postgres:postgres@127.0.0.1:55432/campusflow
 
 The extension shows no tables while the database is stopped. Start it first (see below).
 
+### The database is empty, or the panel shows no tables
+
+The tables are created when the API boots. So an empty database stays empty until you start the API.
+
+Do these steps in order:
+
+1. Start the database: `npm run db:local`. Leave that window open.
+2. In the VS Code PostgreSQL panel, choose the database **`campusflow`** in the database list. The panel opens the `postgres` database by default, and that one has no tables.
+3. Create the tables without the API: `npm run db:tables`. This prints every table name. `start.bat` and `npm run dev` also do this step.
+4. Right-click the connection and choose **Refresh**.
+
+`npm run db:tables` prints the table count. You should see 18 tables, including `students` and `profile_pictures`.
+
 ### Commands to start the database
 
 Run these in the project folder. The database command is the same on every system.
