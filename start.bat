@@ -70,7 +70,7 @@ if not defined NODE_MINOR set "NODE_MINOR=0"
 rem package.json requires node >= 22.5
 if %NODE_MAJOR% LSS 22 goto node_too_old
 if %NODE_MAJOR% EQU 22 if %NODE_MINOR% LSS 5 goto node_too_old
-echo [OK] Node.js %NODE_RAW% detected (project requires >= 22.5)
+echo [OK] Node.js %NODE_RAW% detected - this project needs 22.5 or newer
 goto node_ok
 
 :node_too_old
@@ -88,6 +88,13 @@ rem ------------------------------------------------------------
 set "NEED_INSTALL=0"
 if not exist "package.json" (
   echo [ERROR] package.json is missing from %CD%
+  pause
+  exit /b 1
+)
+if not exist "scripts\local-db.mjs" (
+  echo [ERROR] This folder is the old version of CampusFlow: it has no local database.
+  echo         Use the folder from the postgres-migration branch and run its start.bat.
+  echo.
   pause
   exit /b 1
 )
