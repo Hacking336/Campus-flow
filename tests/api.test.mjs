@@ -1,23 +1,21 @@
 /**
  * Phase 12 — API regression suite.
  *
- * Boots the real Express server on a throwaway SQLite file (durable mirroring
- * disabled) and exercises the flows touched by the fixes: auth, document
- * requests, timeline, notifications, uniform ordering, transactional P.E.
- * stock deduction, QR generation and the response contracts the UI relies on.
+ * Boots the real Express server against a throwaway PostgreSQL database and
+ * exercises the flows touched by the fixes: auth, document requests, timeline,
+ * notifications, uniform ordering, transactional P.E. stock deduction, QR
+ * generation and the response contracts the UI relies on.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import pg from "pg";
 import { fileURLToPath } from "node:url";
+import { resetTestDatabase, testDatabaseUrl } from "./helpers/pg.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "campusflow-api-"));
-const dbFile = path.join(tmpDir, "campusflow.db");
+const databaseUrl = testDatabaseUrl("campusflow_test_api");
 const port = 4500 + (process.pid % 400);
 const base = `http://127.0.0.1:${port}`;
 
@@ -73,11 +71,12 @@ async function createOrder(token, body) {
 }
 
 before(async () => {
+  await resetTestDatabase(databaseUrl);
   child = spawn(process.execPath, ["server/index.js"], {
     cwd: ROOT,
     env: {
       ...process.env,
-      DB_FILE: dbFile,
+      DATABASE_URL: databaseUrl,
       DB_MIRROR_DISABLED: "1",
       NODE_ENV: "test",
       PORT: String(port),
@@ -115,15 +114,6 @@ after(async () => {
         resolve();
       });
     });
-  }
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      return;
-    } catch (err) {
-      if (attempt === 4) throw err;
-      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
-    }
   }
 });
 
@@ -233,18 +223,17 @@ test("legacy decimal rows are still returned for their entity", async () => {
   });
   const id = created.body.document.id;
 
-  // Simulate a row written by the older tooling, on the live database file.
-  const raw = new DatabaseSync(dbFile);
+  // Simulate a row written by the older tooling, straight into the database.
+  const raw = new pg.Client({ connectionString: databaseUrl, ssl: false });
+  await raw.connect();
   try {
-    raw.exec("PRAGMA busy_timeout = 5000");
-    raw
-      .prepare(
-        `INSERT INTO request_timeline (entity, entity_id, student_no, event_type, title, description, actor, created_at)
-         VALUES ('document', ?, '2024-00102', 'file_uploaded', 'legacy upload event', NULL, 'test', ?)`
-      )
-      .run(`${id}.0`, new Date().toISOString());
+    await raw.query(
+      `INSERT INTO request_timeline (entity, entity_id, student_no, event_type, title, description, actor, created_at)
+       VALUES ('document', $1, '2024-00102', 'file_uploaded', 'legacy upload event', NULL, 'test', $2)`,
+      [`${id}.0`, new Date().toISOString()]
+    );
   } finally {
-    raw.close();
+    await raw.end();
   }
 
   const timeline = await api(`/timeline/document/${id}`, { token: registrar });

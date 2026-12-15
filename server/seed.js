@@ -158,7 +158,6 @@ export function seedDatabase({ force = false } = {}) {
     school_year: "2026–2027",
     semester: "1st Semester",
     tailoring_open: "1",
-    allow_student_registration: "1",
     default_student_password: "Campus123",
     pickup_note: "Bring your school ID when claiming documents or uniforms at the campus.",
     office_hours: "Mon–Fri · 8:00 AM – 4:30 PM",

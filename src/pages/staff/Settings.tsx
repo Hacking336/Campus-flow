@@ -18,7 +18,6 @@ export function StaffSettings() {
   const [officeHours, setOfficeHours] = useState("");
   const [pickupNote, setPickupNote] = useState("");
   const [defaultPassword, setDefaultPassword] = useState("");
-  const [registrationOpen, setRegistrationOpen] = useState(false);
   const [tailoringOpen, setTailoringOpen] = useState(false);
   const [windowDays, setWindowDays] = useState("30");
   const [reminderDays, setReminderDays] = useState("7");
@@ -32,7 +31,6 @@ export function StaffSettings() {
     setOfficeHours(data.settings.office_hours ?? "");
     setPickupNote(data.settings.pickup_note ?? "");
     setDefaultPassword(data.settings.default_student_password ?? "");
-    setRegistrationOpen(data.settings.allow_student_registration === "1");
     setTailoringOpen(data.settings.tailoring_open === "1");
     setWindowDays(data.settings.pickup_window_days ?? "30");
     setReminderDays(data.settings.reminder_days ?? "7");
@@ -55,7 +53,6 @@ export function StaffSettings() {
           office_hours: officeHours,
           pickup_note: pickupNote,
           default_student_password: defaultPassword,
-          allow_student_registration: registrationOpen,
           tailoring_open: tailoringOpen,
           pickup_window_days: windowDays,
           reminder_days: reminderDays,
@@ -122,13 +119,6 @@ export function StaffSettings() {
             <Icon name="users" size={16} />
           </span>
         </div>
-
-        <Toggle
-          label="Allow student self-registration"
-          description="Students can create an account with a student number that is already on the roster."
-          checked={registrationOpen}
-          onChange={setRegistrationOpen}
-        />
 
         <div className="settings-split">
           <Field

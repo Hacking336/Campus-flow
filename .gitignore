@@ -11,3 +11,5 @@ data/*.db-wal
 backups/
 data/uploads/
 data/snapshots/
+.pgdata/
+local-db.log

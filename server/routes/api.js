@@ -236,7 +236,8 @@ function claimRateByPiece(days = 30) {
     .prepare(
       `SELECT item, size, SUM(quantity) AS qty
          FROM uniform_orders
-        WHERE category = 'PE' AND status = 'claimed' AND date(updated_at) >= date('now', ?)
+        WHERE category = 'PE' AND status = 'claimed'
+          AND substring(updated_at, 1, 10) >= to_char(now() - ?::interval, 'YYYY-MM-DD')
         GROUP BY item, size`
     )
     .all(`-${days} days`);
@@ -1572,7 +1573,6 @@ router.patch("/settings", requireRole("admin"), (req, res) => {
     "school_year",
     "semester",
     "tailoring_open",
-    "allow_student_registration",
     "default_student_password",
     "pickup_note",
     "office_hours",
@@ -1588,7 +1588,7 @@ router.patch("/settings", requireRole("admin"), (req, res) => {
       const n = Number(value);
       assert(Number.isInteger(n) && n >= 1 && n <= 365, 400, "Day counts must be between 1 and 365.");
       setSetting(key, String(n));
-    } else if (key === "tailoring_open" || key === "allow_student_registration") {
+    } else if (key === "tailoring_open") {
       assert(["0", "1", "true", "false"].includes(value), 400, "Toggle values must be true or false.");
       setSetting(key, value === "1" || value === "true" ? "1" : "0");
     } else {
@@ -2602,9 +2602,9 @@ router.get("/reports/queue", requireStaff, (req, res) => {
                     SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
                     SUM(CASE WHEN status IN ('requested', 'processing') THEN 1 ELSE 0 END) AS pending,
                     ROUND(AVG(CASE WHEN status IN ('ready', 'claimed') AND date_requested IS NOT NULL
-                        THEN julianday(COALESCE(date_ready, date(updated_at))) - julianday(date_requested) END), 1) AS avg_days_to_ready,
+                        THEN substring(COALESCE(date_ready, updated_at), 1, 10)::date - substring(date_requested, 1, 10)::date END), 1) AS avg_days_to_ready,
                     ROUND(AVG(CASE WHEN status = 'claimed' AND date_ready IS NOT NULL
-                        THEN julianday(date(updated_at)) - julianday(date_ready) END), 1) AS avg_days_to_claim
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ready, 1, 10)::date END), 1) AS avg_days_to_claim
                FROM documents GROUP BY doc_type ORDER BY doc_type`
           )
           .all();
@@ -2620,9 +2620,9 @@ router.get("/reports/queue", requireStaff, (req, res) => {
                     SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
                     SUM(CASE WHEN status = 'ordered' THEN 1 ELSE 0 END) AS pending,
                     ROUND(AVG(CASE WHEN status IN ('ready', 'claimed')
-                        THEN julianday(COALESCE(date(updated_at), date_ordered)) - julianday(date_ordered) END), 1) AS avg_days_to_ready,
+                        THEN substring(COALESCE(updated_at, date_ordered), 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_ready,
                     ROUND(AVG(CASE WHEN status = 'claimed'
-                        THEN julianday(date(updated_at)) - julianday(date_ordered) END), 1) AS avg_days_to_claim
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_claim
                FROM uniform_orders GROUP BY category ORDER BY category`
           )
           .all();
@@ -2699,7 +2699,7 @@ router.get("/reports/release-sheet", requireStaff, (req, res) => {
         `SELECT r.entity_type, r.student_no, s.full_name, r.item_description AS item, r.office,
                 r.receipt_number AS reference, r.released_by, r.released_at AS at
            FROM claim_receipts r JOIN students s ON s.student_no = r.student_no
-          WHERE date(r.released_at, 'localtime') = ?
+          WHERE substring(r.released_at, 1, 10) = ?
           ORDER BY r.released_at`
       )
       .all(date);
@@ -2719,10 +2719,7 @@ router.get("/reports/release-sheet", requireStaff, (req, res) => {
                     COALESCE(d.date_ready, d.updated_at) AS at
                FROM documents d JOIN students s ON s.student_no = d.student_no
               WHERE d.status = 'ready'
-                AND date(
-                      COALESCE(d.date_ready, d.updated_at),
-                      CASE WHEN length(COALESCE(d.date_ready, '')) = 10 THEN 'utc' ELSE 'localtime' END
-                    ) = ?
+                AND substring(COALESCE(d.date_ready, d.updated_at), 1, 10) = ?
               ORDER BY s.full_name`
           )
           .all(date)
@@ -2737,7 +2734,7 @@ router.get("/reports/release-sheet", requireStaff, (req, res) => {
                     'Property Office' AS office, NULL AS reference, NULL AS released_by,
                     u.updated_at AS at
                FROM uniform_orders u JOIN students s ON s.student_no = u.student_no
-              WHERE u.status = 'ready' AND date(u.updated_at, 'localtime') = ?
+              WHERE u.status = 'ready' AND substring(u.updated_at, 1, 10) = ?
               ORDER BY s.full_name`
           )
           .all(date)
