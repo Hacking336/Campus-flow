@@ -99,6 +99,16 @@ Do these steps in order:
 
 `npm run db:tables` prints the table count. You should see 18 tables, including `students` and `profile_pictures`.
 
+### See the tables inside the app
+
+You do not need VS Code to read the database. The app has a built-in table viewer.
+
+1. Start the app with `start.bat`.
+2. Sign in as **admin** (`admin` / `admin123`).
+3. Open **Database** in the left menu.
+
+Every table is listed with its number of records. Click a table to read its rows. The page is read only, so you cannot change data there. Only the admin can open it.
+
 ### Commands to start the database
 
 Run these in the project folder. The database command is the same on every system.

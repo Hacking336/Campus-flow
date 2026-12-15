@@ -2787,4 +2787,65 @@ router.post("/undo/:id", requireStaff, (req, res) => {
   res.json({ ok: true, entity: change.entity, entity_id: change.entity_id, status: updated.status });
 });
 
+/* ------------------------------------------------------------------ */
+/* Database browser (admin only)                                        */
+/* ------------------------------------------------------------------ */
+
+// The admin sees the real PostgreSQL tables and their rows. A table name from
+// the URL is checked against pg_tables first, so it is safe to quote it into
+// the SQL text.
+function checkedTableName(name) {
+  const found = db
+    .prepare("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ?")
+    .get(String(name));
+  assert(found, 404, "That table was not found.");
+  return found.tablename;
+}
+
+// Long values (profile photos are stored as text) would make the page slow, so
+// the browser shows a shortened copy.
+function shortValue(value) {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "string" && value.length > 120) {
+    return `${value.slice(0, 120)}… (${value.length} characters)`;
+  }
+  return value;
+}
+
+router.get("/database/tables", requireRole("admin"), (_req, res) => {
+  const tables = db
+    .prepare("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
+    .all();
+  res.json({
+    tables: tables.map(({ tablename }) => {
+      const counted = db.prepare(`SELECT count(*) AS total FROM "${tablename}"`).get();
+      return { name: tablename, rows: Number(counted?.total ?? 0) };
+    }),
+  });
+});
+
+router.get("/database/tables/:name", requireRole("admin"), (req, res) => {
+  const table = checkedTableName(req.params.name);
+  const asked = Number(req.query.limit);
+  const limit = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 200) : 50;
+  const columns = db
+    .prepare(
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position"
+    )
+    .all(table);
+  const rows = db.prepare(`SELECT * FROM "${table}" LIMIT ${limit}`).all();
+  res.json({
+    table,
+    limit,
+    columns: columns.map((column) => ({ name: column.column_name, type: column.data_type })),
+    rows: rows.map((row) => {
+      const out = {};
+      for (const [key, value] of Object.entries(row)) out[key] = shortValue(value);
+      return out;
+    }),
+  });
+});
+
 export default router;

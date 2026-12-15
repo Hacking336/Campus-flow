@@ -20,6 +20,7 @@ import { StaffAccounts } from "./pages/staff/Accounts";
 import { StaffSettings } from "./pages/staff/Settings";
 import { StaffAuditLog as AuditLog } from "./pages/staff/AuditLog";
 import { StaffReports } from "./pages/staff/Reports";
+import { StaffDatabase } from "./pages/staff/Database";
 import { StatusCheck } from "./pages/StatusCheck";
 import { NotificationsPage } from "./pages/Notifications";
 import { Icon } from "./components/Icon";
@@ -209,6 +210,14 @@ export default function App() {
                   element={
                     <RequireStaff>
                       <StaffReports />
+                    </RequireStaff>
+                  }
+                />
+                <Route
+                  path="staff/database"
+                  element={
+                    <RequireStaff roles={["admin"]}>
+                      <StaffDatabase />
                     </RequireStaff>
                   }
                 />
