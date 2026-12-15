@@ -46,7 +46,7 @@ if errorlevel 1 (
 where npm >nul 2>&1
 if errorlevel 1 (
   echo [ERROR] npm was not found on PATH.
-  echo         Re-install Node.js (npm ships with it) and try again.
+  echo         Re-install Node.js - npm ships with it - and try again.
   echo.
   pause
   exit /b 1
@@ -216,7 +216,7 @@ if "%BUSY%"=="1" (
   ) else (
     echo [ERROR] Port %API_PORT% is already in use by another program,
     echo         and it is not answering %API_HEALTH%
-    echo         Close that program (or stop it) and run this file again.
+    echo         Close that program, or stop it, and run this file again.
     echo         Nothing was killed automatically.
     echo.
     pause
