@@ -17,12 +17,16 @@ const signal = new Int32Array(workerData.signal);
 pg.types.setTypeParser(20, (value) => (value === null ? null : Number(value)));
 pg.types.setTypeParser(1700, (value) => (value === null ? null : Number(value)));
 
-const connectionString = process.env.DATABASE_URL || "";
+const rawConnectionString = process.env.DATABASE_URL || "";
+// Strip sslmode from the string handed to pg: pg applies its own certificate
+// validation when sslmode is present, which fails against Supabase's chain.
+// TLS is controlled by the `ssl` option below instead.
+const connectionString = rawConnectionString.replace(/[?&]sslmode=[^&]*/gi, "").replace(/\?$/, "");
 const sslMode = (process.env.DATABASE_SSL || "").toLowerCase();
 const useSsl =
   sslMode === "require" ||
   sslMode === "1" ||
-  /sslmode=require/i.test(connectionString) ||
+  /sslmode=require/i.test(rawConnectionString) ||
   (!/localhost|127\.0\.0\.1/.test(connectionString) && process.env.DATABASE_SSL !== "disable");
 
 const client = new pg.Client({
