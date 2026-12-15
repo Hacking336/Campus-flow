@@ -6,13 +6,49 @@ Built with React + TypeScript (Vite) on the front end, Express on the back end, 
 
 ![Student home](screenshots/student-home.png)
 
-## Quick start
+## Install
+
+### Windows
+
+1. Install **Node.js 22.5 or newer** from https://nodejs.org/ (the LTS button). Do not skip this step.
+2. Download the project: open https://github.com/Hacking336/Campus-flow/archive/refs/heads/main.zip in your browser and save it.
+3. Right-click the zip file, choose **Extract All**, and open the new folder.
+4. Double-click **`start.bat`**.
+
+`start.bat` does the rest by itself:
+
+- installs the npm packages (`npm ci`)
+- unpacks the local PostgreSQL server into `.pgdata/`
+- installs the VS Code PostgreSQL extension, when VS Code is on your PATH
+- starts the database, the API and the website
+- opens http://localhost:3000 in your browser
+
+Step 1 and the first start need internet. After that the app runs with no internet.
+
+The first start takes a few minutes. Do not close the windows that open. Run `stop.bat` to stop the database.
+
+If `start.bat` closes at once: open Command Prompt in the project folder, type `start.bat`, and read the last lines. The launcher also stops when Node.js is older than 22.5, or when a port it needs is busy.
+
+### Manual install (optional)
+
+In the project folder:
+
+```bash
+npm ci              # install the npm packages
+npm run dev         # starts the local database, the API and the website
+```
+
+The website is on http://localhost:3000. `npm run db:local` starts only the database.
+
+macOS / Linux use `./start.sh` instead. It does the same steps.
+
+### Quick start
 
 ```bash
 ./start.sh
 ```
 
-That starts the API (`http://localhost:4318`) and the Vite dev server (`http://localhost:4317`). Open **http://localhost:4317**.
+That starts the database, the API (`http://localhost:4318`) and the Vite dev server. Open **http://localhost:3000**.
 
 The launcher uses the project-local Node runtime in `.tools/` when present, otherwise `node` from your PATH (Node **22.5+**).
 
