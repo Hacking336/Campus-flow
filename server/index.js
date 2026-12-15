@@ -81,7 +81,7 @@ seedDatabase();
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CampusFlow API listening on http://0.0.0.0:${PORT}`);
   console.log(`Upload directory: ${DATA_DIR}`);
-  console.log(`Database: MySQL at ${databaseTarget()}`);
+  console.log(`Database: PostgreSQL at ${databaseTarget()}`);
   console.log(
     durabilityEnabled
       ? `Durable upload storage: ${JSON.stringify({ bucket: durabilityStatus().bucket })}`

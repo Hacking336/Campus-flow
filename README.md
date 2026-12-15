@@ -2,7 +2,7 @@
 
 A campus pick-up tracker for **student documents** and **uniforms**. Students see exactly what is ready before travelling to school; registrar and property staff encode records and update statuses from one dashboard.
 
-Built with React + TypeScript (Vite) on the front end, Express on the back end, and MySQL for storage. Every record — students, accounts, documents, uniform orders, P.E. stock, settings — is read from and written to the database.
+Built with React + TypeScript (Vite) on the front end, Express on the back end, and PostgreSQL (hosted on Supabase) for storage. Every record — students, accounts, documents, uniform orders, P.E. stock, settings — is read from and written to the database.
 
 ![Student home](screenshots/student-home.png)
 
@@ -18,8 +18,8 @@ Built with React + TypeScript (Vite) on the front end, Express on the back end, 
 `start.bat` does the rest by itself:
 
 - installs the npm packages (`npm ci`)
-- checks that the local MySQL server is running on port 3306
-- installs npm packages (`npm ci`)
+- unpacks the local PostgreSQL server into `.pgdata/`
+- installs the VS Code PostgreSQL extension, when VS Code is on your PATH
 - starts the database, the API and the website
 - opens http://localhost:3000 in your browser
 
@@ -52,56 +52,62 @@ That starts the database, the API (`http://localhost:4318`) and the Vite dev ser
 
 The launcher uses the project-local Node runtime in `.tools/` when present, otherwise `node` from your PATH (Node **22.5+**).
 
-### Database
+### Database (Supabase)
 
-CampusFlow needs MySQL. Install MySQL Server, create the database, then set the connection string before you start:
+CampusFlow uses a Supabase (PostgreSQL) database.
+
+1. Create a Supabase project (or use an existing one).
+2. Open **Project Settings -> Database -> Connection string** and copy the **URI** value.
+3. Set it as `DATABASE_URL` before you start the app. Put it in a `.env` file or export it in your shell:
 
 ```bash
-DATABASE_URL=mysql://user:password@127.0.0.1:3306/campusflow_db npm run dev
+DATABASE_URL=postgresql://postgres:your-db-password@db.<project-ref>.supabase.co:5432/postgres?sslmode=require
+```
+
+4. Run `npm run dev` (or `start.bat` / `./start.sh`). Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
+5. View the tables in the Supabase dashboard under **Table Editor**, or with any PostgreSQL client using the same connection string.
+
+CampusFlow needs PostgreSQL. Set the connection string before you start:
+
+```bash
+DATABASE_URL=postgresql://user:password@host:5432/campusflow npm run dev
 ```
 
 Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
 
-Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
+### See the tables in Supabase (hosted database)
 
-### See the tables with MySQL Workbench
+CampusFlow stores its records in a Supabase (PostgreSQL) database. To view them:
 
-MySQL Workbench is the viewer you already have. It opens the MySQL server on your PC.
+1. Open your Supabase project dashboard.
+2. Go to **Table Editor** to browse tables and rows.
+3. Or use any PostgreSQL client (DBeaver, pgAdmin, psql) with the connection string from **Project Settings -> Database -> Connection string (URI)**.
 
-1. Start the database first: `start.bat` (it checks port 3306) or your MySQL service.
-2. Open **MySQL Workbench** and click your **CampusFlow Local** connection (or **+** to add one).
-3. Use these values:
+DBeaver Community also works for PostgreSQL.
+
+1. Download the Windows installer: https://dbeaver.io/files/dbeaver-ce-latest-x86_64-setup.exe
+2. Install it, and open **DBeaver**.
+3. Start the database first: `start.bat` or `npm run db:local`.
+4. In DBeaver, click **New Database Connection** and choose **PostgreSQL**.
+5. Type these values:
 
    | Field | Value |
    | --- | --- |
-   | Hostname | `127.0.0.1` |
-   | Port | `3306` |
-   | Username | `root` (or your app user) |
-   | Password | your MySQL password |
-   | Default schema | `campusflow_db` |
+   | Host | `127.0.0.1` |
+   | Port | `55432` |
+   | Database | `campusflow` |
+   | Username | `postgres` |
+   | Password | `postgres` |
 
-4. Click **Test Connection**, then **OK**.
-5. In the left panel open **Schemas → campusflow_db → Tables**. Double-click a table to see its rows.
-
-Create the database once, if it does not exist:
-
-```sql
-CREATE DATABASE IF NOT EXISTS campusflow_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-Create a dedicated app user (do not use `root` for the app):
-
-```sql
-CREATE USER 'campusflow'@'localhost' IDENTIFIED BY 'change-me';
-GRANT ALL PRIVILEGES ON campusflow_db.* TO 'campusflow'@'localhost';
-FLUSH PRIVILEGES;
-```
-
-Then set `DATABASE_URL=mysql://campusflow:change-me@127.0.0.1:3306/campusflow_db`.
+6. Click **Test Connection**, then **Finish**. The first test needs internet, because DBeaver downloads the PostgreSQL driver (about 1 MB). After that it works offline.
+7. Open **Databases → campusflow → Schemas → public → Tables**. Double-click a table to see its rows.
 
 ### VS Code extension for the live database
 
-- **SQLTools** (`mtxr.sqltools`) with **SQLTools MySQL/MariaDB/TiDB Driver** (`mtxr.sqltools-driver-mysql`)
+- **PostgreSQL** by Microsoft — id `ms-ossdata.vscode-pgsql`
+- Optional: **SQLTools** (`mtxr.sqltools`) with **SQLTools PostgreSQL/Cockroach Driver** (`mtxr.sqltools-driver-pg`)
+
+`start.bat` installs the Microsoft extension for you when VS Code is on your PATH.
 
 ### Connection values
 
@@ -109,13 +115,13 @@ The app prints the live connection string when it starts. Use these values:
 
 | Run mode | Host | Port | User | Password | Database |
 | --- | --- | --- | --- | --- | --- |
-| Local MySQL | `127.0.0.1` | `3306` | `root` | your MySQL password | `campusflow_db` |
+| Local, no `DATABASE_URL` (`.pgdata/`) | `127.0.0.1` | `55432` | `postgres` | `postgres` | `campusflow` |
 | Your own `DATABASE_URL` | from the URL | from the URL | from the URL | from the URL | from the URL |
 
 Full local string:
 
 ```
-mysql://root:password@127.0.0.1:3306/campusflow_db
+postgresql://postgres:postgres@127.0.0.1:55432/campusflow
 ```
 
 The extension shows no tables while the database is stopped. Start it first (see below).
@@ -126,10 +132,10 @@ The tables are created when the API boots. So an empty database stays empty unti
 
 Do these steps in order:
 
-1. Start MySQL and make sure it listens on port 3306.
-2. Create the database: `CREATE DATABASE IF NOT EXISTS campusflow_db;`
-3. Create the tables without the API: `npm run db:tables`. This prints every table name.
-4. In MySQL Workbench, right-click the schema and choose **Refresh All**.
+1. Start the database: `npm run db:local`. Leave that window open.
+2. In the VS Code PostgreSQL panel, choose the database **`campusflow`** in the database list. The panel opens the `postgres` database by default, and that one has no tables.
+3. Create the tables without the API: `npm run db:tables`. This prints every table name. `start.bat` and `npm run dev` also do this step.
+4. Right-click the connection and choose **Refresh**.
 
 `npm run db:tables` prints the table count. You should see 18 tables, including `students` and `profile_pictures`.
 
@@ -165,7 +171,7 @@ Other tools that also work: **pgAdmin**, **DBeaver**, or the `psql` command line
 
 ### Running with no internet
 
-CampusFlow now uses a MySQL server on your own PC. Nothing leaves the computer: records stay in MySQL, and uploaded files are in `data/uploads/`. Install MySQL Server once (while online), then the app runs fully offline.
+`npm run dev` and `./start.sh` start a PostgreSQL server from the project itself when `DATABASE_URL` is not set. Nothing leaves the computer: the database file is in `.pgdata/`, and uploaded files are in `data/uploads/`. The packaged PostgreSQL binary is unpacked on the first start, so install the dependencies once while the machine is online; after that the app runs fully offline.
 
 ```bash
 ./start.sh          # local database + API + app on http://localhost:3000
@@ -366,7 +372,7 @@ Passwords use `scrypt` with per-user salts. Sessions are stored as SHA-256 hashe
 
 ### Ports
 
-- `3306` — local MySQL (your MySQL server)
+- `55432` — local PostgreSQL (only when `DATABASE_URL` is not set)
 - `4317` — Vite dev server (proxies `/api` to 4318)
 - `4318` — Express API and, when `dist/` exists, the built app
 
@@ -375,7 +381,7 @@ Override the API port with `PORT=…`; Vite's proxy target is configured in `vit
 ## Project layout
 
 ```
-server/            Express API, MySQL schema, seed data, auth
+server/            Express API, PostgreSQL schema, seed data, auth
 src/pages/         Student pages and staff workspace
 src/components/    App shell, UI primitives, record dialogs
 src/context/       Auth, theme and toast providers
@@ -389,7 +395,7 @@ scripts/           Dev launcher and demo-data reset
 This is designed as a self-contained capstone/demo system running on one machine. Before using it in production:
 
 - Put it behind HTTPS and a reverse proxy, and change all demo passwords.
-- Point `DATABASE_URL` at a managed MySQL instance with backups (the API creates and seeds its tables on boot).
+- Point `DATABASE_URL` at a managed PostgreSQL instance with backups (the API creates and seeds its tables on boot).
 - Add institutional single sign-on if the campus already has it.
 - Remove or gate the demo account shortcuts on the sign-in screen.
 - Review data privacy rules for storing student records and profile photos (photos are stored in the `profile_pictures` table).
@@ -397,5 +403,5 @@ This is designed as a self-contained capstone/demo system running on one machine
 - A GitHub Actions job pings `/api/health` every 10 minutes during office hours to keep the free Render instance awake.
 - The reminder job needs `REMINDER_KEY` in the Render environment and as a GitHub repository secret of the same name. Without the key the route stays closed.
 - API deploys can be automatic: add the Render deploy hook as the secret `RENDER_DEPLOY_HOOK_URL`. `.github/workflows/deploy-api.yml` then posts to it on every push to `main`, and does nothing while the secret is missing. Without the secret, open the service in Render and use **Manual Deploy → Deploy latest commit**; the new API routes stay missing until that deploy runs.
-- All records live in MySQL; `scripts/export-data.mjs` dumps every table to JSON for a backup.
+- All records live in PostgreSQL; `scripts/export-data.mjs` dumps every table to JSON for a backup.
 - Student accounts are made by staff only. The sign-in page has no create-account and no password reset link.
