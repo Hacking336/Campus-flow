@@ -19,7 +19,7 @@ if errorlevel 1 (
 
 set "API_PORT=4318"
 set "WEB_PORT=3000"
-set "DB_PORT=55432"
+set "DB_PORT=3306"
 set "API_HEALTH=http://localhost:%API_PORT%/api/health"
 set "WEB_URL=http://localhost:%WEB_PORT%/"
 
@@ -155,43 +155,27 @@ if errorlevel 1 (
 :extension_ok
 
 rem ------------------------------------------------------------
-rem  4. Local database (PostgreSQL, works with no internet)
-rem ------------------------------------------------------------
-rem The app needs PostgreSQL. When DATABASE_URL is not set, this starts the
-rem database kept in .pgdata\ (port 55432) and lets the API use it.
+rem  4. Local database (MySQL, must already be running on this PC)
+rem CampusFlow now uses MySQL. Install MySQL Server (or use the one already
+rem installed) and make sure it listens on port 3306. Workbench connects to
+rem the same server.
 if not defined DATABASE_URL (
-  set "DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:%DB_PORT%/campusflow"
-  set "LOCAL_DB=1"
+  set "DATABASE_URL=mysql://root@127.0.0.1:%DB_PORT%/campusflow_db"
+  echo [OK] Using default MySQL URL: %DATABASE_URL%
 ) else (
   echo [OK] Using the DATABASE_URL from your environment
-  set "LOCAL_DB="
-)
-if not defined LOCAL_DB (
-  echo [SKIP] The local database is not needed - DATABASE_URL is already set
-  goto database_ok
 )
 
 call :port_in_use %DB_PORT%
-if "%BUSY%"=="1" (
-  echo [SKIP] Database already running on port %DB_PORT% - reusing it
-  goto database_ok
+if "%BUSY%"=="0" (
+  echo.
+  echo [ERROR] MySQL is not listening on port %DB_PORT%.
+  echo         Start the MySQL80 service, or set DATABASE_URL to your server.
+  echo.
+  pause
+  exit /b 1
 )
-
-echo [WAIT] Starting the local database on port %DB_PORT% ...
-start "CampusFlow Database (port %DB_PORT%)" /D "%~dp0" cmd /k npm run db:local
-call :wait_port %DB_PORT% 90
-if "%BUSY%"=="1" (
-  echo [OK] Database running - %DATABASE_URL%
-  goto database_ok
-)
-
-echo.
-echo [ERROR] The database did not start within 90 seconds.
-echo         Check the "CampusFlow Database" window for the real error.
-echo         That window stays open so you can read it.
-echo.
-pause
-exit /b 1
+echo [OK] MySQL is reachable on port %DB_PORT%
 
 :database_ok
 
@@ -302,11 +286,11 @@ echo   [OK] CampusFlow is ready
 echo ============================================================
 echo   Website       : %WEB_URL%
 echo   Backend health: %API_HEALTH%
-echo   Database      : PostgreSQL on 127.0.0.1:%DB_PORT% (folder .pgdata)
+echo   Database      : MySQL on 127.0.0.1:%DB_PORT%
 echo.
-echo   Database login for VS Code: host 127.0.0.1  port %DB_PORT%
-echo                               user postgres  password postgres
-echo                               database campusflow
+echo   Database login for MySQL Workbench: host 127.0.0.1  port %DB_PORT%
+echo                                      user root  password (your MySQL root password)
+echo                                      database campusflow_db
 echo.
 echo   Keep the "CampusFlow Database", "CampusFlow API" and
 echo   "CampusFlow Frontend" windows open while you work.
