@@ -37,6 +37,7 @@ const staffUtilityNav: NavItem[] = [
   { to: "/profile", label: "Profile", icon: "user" },
   { to: "/staff/audit-log", label: "Audit log", icon: "clock" },
   { to: "/staff/accounts", label: "Accounts", icon: "idCard", roles: ["admin"] },
+  { to: "/staff/database", label: "Database", icon: "box", roles: ["admin"] },
   { to: "/staff/settings", label: "Settings", icon: "settings", roles: ["admin"] },
 ];
 
@@ -52,6 +53,7 @@ const TITLES: Record<string, { title: string; subtitle?: string }> = {
   "/staff/inventory": { title: "PE inventory", subtitle: "Stock per size and tailoring availability" },
   "/staff/accounts": { title: "Accounts", subtitle: "Staff logins and student account access" },
   "/staff/settings": { title: "Settings", subtitle: "School info, registration and pick-up notes" },
+  "/staff/database": { title: "Database", subtitle: "Every table and its records, read only" },
   "/staff/audit-log": { title: "Audit log", subtitle: "Recent activity across all desks and system changes" },
   "/staff/reports": { title: "Reports", subtitle: "Queue speed, waiting items and daily release sheets" },
 };
