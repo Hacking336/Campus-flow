@@ -13,3 +13,6 @@ data/uploads/
 data/snapshots/
 .pgdata/
 local-db.log
+
+.env
+.env.local

@@ -232,16 +232,15 @@ function lowStockRows() {
    warning is a guide, not a promise: it says how long today's stock lasts at
    that rate. */
 function claimRateByPiece(days = 30) {
-  const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
   const rows = db
     .prepare(
       `SELECT item, size, SUM(quantity) AS qty
          FROM uniform_orders
         WHERE category = 'PE' AND status = 'claimed'
-          AND LEFT(updated_at, 10) >= ?
+          AND substring(updated_at, 1, 10) >= to_char(now() - ?::interval, 'YYYY-MM-DD')
         GROUP BY item, size`
     )
-    .all(cutoff);
+    .all(`-${days} days`);
   return new Map(rows.map((row) => [`${row.item}|${row.size}`, Number(row.qty) || 0]));
 }
 
@@ -2603,9 +2602,9 @@ router.get("/reports/queue", requireStaff, (req, res) => {
                     SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
                     SUM(CASE WHEN status IN ('requested', 'processing') THEN 1 ELSE 0 END) AS pending,
                     ROUND(AVG(CASE WHEN status IN ('ready', 'claimed') AND date_requested IS NOT NULL
-                        THEN DATEDIFF(LEFT(COALESCE(date_ready, updated_at), 10), LEFT(date_requested, 10)) END), 1) AS avg_days_to_ready,
+                        THEN substring(COALESCE(date_ready, updated_at), 1, 10)::date - substring(date_requested, 1, 10)::date END), 1) AS avg_days_to_ready,
                     ROUND(AVG(CASE WHEN status = 'claimed' AND date_ready IS NOT NULL
-                        THEN DATEDIFF(LEFT(updated_at, 10), LEFT(date_ready, 10)) END), 1) AS avg_days_to_claim
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ready, 1, 10)::date END), 1) AS avg_days_to_claim
                FROM documents GROUP BY doc_type ORDER BY doc_type`
           )
           .all();
@@ -2621,9 +2620,9 @@ router.get("/reports/queue", requireStaff, (req, res) => {
                     SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
                     SUM(CASE WHEN status = 'ordered' THEN 1 ELSE 0 END) AS pending,
                     ROUND(AVG(CASE WHEN status IN ('ready', 'claimed')
-                        THEN DATEDIFF(LEFT(COALESCE(updated_at, date_ordered), 10), LEFT(date_ordered, 10)) END), 1) AS avg_days_to_ready,
+                        THEN substring(COALESCE(updated_at, date_ordered), 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_ready,
                     ROUND(AVG(CASE WHEN status = 'claimed'
-                        THEN DATEDIFF(LEFT(updated_at, 10), LEFT(date_ordered, 10)) END), 1) AS avg_days_to_claim
+                        THEN substring(updated_at, 1, 10)::date - substring(date_ordered, 1, 10)::date END), 1) AS avg_days_to_claim
                FROM uniform_orders GROUP BY category ORDER BY category`
           )
           .all();
@@ -2792,14 +2791,12 @@ router.post("/undo/:id", requireStaff, (req, res) => {
 /* Database browser (admin only)                                        */
 /* ------------------------------------------------------------------ */
 
-// The admin sees the real MySQL tables and their rows. A table name from
-// the URL is checked against information_schema first, so it is safe to quote
-// it into the SQL text.
+// The admin sees the real PostgreSQL tables and their rows. A table name from
+// the URL is checked against pg_tables first, so it is safe to quote it into
+// the SQL text.
 function checkedTableName(name) {
   const found = db
-    .prepare(
-      "SELECT table_name AS tablename FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?"
-    )
+    .prepare("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ?")
     .get(String(name));
   assert(found, 404, "That table was not found.");
   return found.tablename;
@@ -2819,13 +2816,11 @@ function shortValue(value) {
 
 router.get("/database/tables", requireRole("admin"), (_req, res) => {
   const tables = db
-    .prepare(
-      "SELECT table_name AS tablename FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name"
-    )
+    .prepare("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
     .all();
   res.json({
     tables: tables.map(({ tablename }) => {
-      const counted = db.prepare(`SELECT count(*) AS total FROM \`${tablename}\``).get();
+      const counted = db.prepare(`SELECT count(*) AS total FROM "${tablename}"`).get();
       return { name: tablename, rows: Number(counted?.total ?? 0) };
     }),
   });
@@ -2837,10 +2832,10 @@ router.get("/database/tables/:name", requireRole("admin"), (req, res) => {
   const limit = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 200) : 50;
   const columns = db
     .prepare(
-      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position"
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position"
     )
     .all(table);
-  const rows = db.prepare(`SELECT * FROM \`${table}\` LIMIT ${limit}`).all();
+  const rows = db.prepare(`SELECT * FROM "${table}" LIMIT ${limit}`).all();
   res.json({
     table,
     limit,

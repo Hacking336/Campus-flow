@@ -5,17 +5,17 @@ export { DATA_DIR, DB_PATH, ROOT } from "./paths.js";
 
 
 /* ------------------------------------------------------------------ */
-/* MySQL schema                                                        */
+/* PostgreSQL schema                                                   */
 /* ------------------------------------------------------------------ */
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
-  key VARCHAR(255) PRIMARY KEY,
+  key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS students (
-  student_no VARCHAR(64) PRIMARY KEY,
+  student_no TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
   program TEXT,
   year_level TEXT,
@@ -26,21 +26,21 @@ CREATE TABLE IF NOT EXISTS students (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(255) NOT NULL UNIQUE,
+  id SERIAL PRIMARY KEY,
+  username TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('student', 'registrar', 'custodian', 'admin')),
   full_name TEXT NOT NULL,
   email TEXT,
   password_hash TEXT NOT NULL,
   avatar TEXT,
-  student_no VARCHAR(64) REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  student_no TEXT REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users (lower(username));
 
 CREATE TABLE IF NOT EXISTS sessions (
-  token_hash VARCHAR(255) PRIMARY KEY,
+  token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
@@ -49,9 +49,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- Every profile photo ever uploaded, one row per upload. The newest row per
 -- user is marked is_current = 1; older rows are kept as history.
 CREATE TABLE IF NOT EXISTS profile_pictures (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  student_no VARCHAR(64) REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  student_no TEXT REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
   image_data TEXT NOT NULL,
   mime_type TEXT NOT NULL,
   size_bytes INTEGER NOT NULL,
@@ -59,10 +59,12 @@ CREATE TABLE IF NOT EXISTS profile_pictures (
   is_current INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_profile_pictures_user ON profile_pictures(user_id);
+CREATE INDEX IF NOT EXISTS idx_profile_pictures_student ON profile_pictures(student_no);
 
 CREATE TABLE IF NOT EXISTS documents (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  student_no VARCHAR(64) NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  id SERIAL PRIMARY KEY,
+  student_no TEXT NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
   doc_type TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'processing', 'ready', 'claimed', 'cancelled')),
   date_requested TEXT,
@@ -80,8 +82,8 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 
 CREATE TABLE IF NOT EXISTS uniform_orders (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  student_no VARCHAR(64) NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  id SERIAL PRIMARY KEY,
+  student_no TEXT NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
   category TEXT NOT NULL CHECK (category IN ('PE', 'General', 'Nursing')),
   item TEXT,
   size TEXT,
@@ -102,14 +104,14 @@ CREATE TABLE IF NOT EXISTS uniform_orders (
 );
 
 CREATE TABLE IF NOT EXISTS pe_inventory (
-  item VARCHAR(16) NOT NULL CHECK (item IN ('Pants', 'Shirt')),
-  size VARCHAR(8) NOT NULL,
+  item TEXT NOT NULL CHECK (item IN ('Pants', 'Shirt')),
+  size TEXT NOT NULL,
   quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   PRIMARY KEY (item, size)
 );
 
 CREATE TABLE IF NOT EXISTS activity_log (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   actor TEXT NOT NULL,
   action TEXT NOT NULL,
   entity TEXT NOT NULL,
@@ -121,31 +123,34 @@ CREATE TABLE IF NOT EXISTS activity_log (
 
 -- Every status move is stored here, so staff can undo a wrong click.
 CREATE TABLE IF NOT EXISTS status_changes (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   entity TEXT NOT NULL,
   entity_id TEXT NOT NULL,
-  student_no VARCHAR(64) NOT NULL,
+  student_no TEXT NOT NULL,
   from_status TEXT NOT NULL,
   to_status TEXT NOT NULL,
   actor TEXT NOT NULL,
   undone_at TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_status_changes_entity ON status_changes(entity, entity_id);
 
 CREATE TABLE IF NOT EXISTS request_timeline (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   entity TEXT NOT NULL,
   entity_id TEXT NOT NULL,
-  student_no VARCHAR(64) NOT NULL,
+  student_no TEXT NOT NULL,
   event_type TEXT NOT NULL,
   title TEXT NOT NULL,
   description TEXT,
   actor TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_request_timeline_entity ON request_timeline(entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_request_timeline_student ON request_timeline(student_no);
 
 CREATE TABLE IF NOT EXISTS notifications (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   message TEXT NOT NULL,
@@ -155,19 +160,22 @@ CREATE TABLE IF NOT EXISTS notifications (
   read_at TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read_at);
 
 CREATE TABLE IF NOT EXISTS document_requirements (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   doc_type TEXT NOT NULL,
   requirement TEXT NOT NULL,
   required INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_document_requirements_doc_type ON document_requirements(doc_type);
 
 CREATE TABLE IF NOT EXISTS file_uploads (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  student_no VARCHAR(64) NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
+  id SERIAL PRIMARY KEY,
+  student_no TEXT NOT NULL REFERENCES students(student_no) ON UPDATE CASCADE ON DELETE CASCADE,
   document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
   requirement_id INTEGER REFERENCES document_requirements(id) ON DELETE SET NULL,
   original_name TEXT NOT NULL,
@@ -177,24 +185,28 @@ CREATE TABLE IF NOT EXISTS file_uploads (
   uploaded_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_file_uploads_student ON file_uploads(student_no);
+CREATE INDEX IF NOT EXISTS idx_file_uploads_document ON file_uploads(document_id);
 
 CREATE TABLE IF NOT EXISTS qr_tokens (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  token_hash VARCHAR(255) NOT NULL UNIQUE,
+  id SERIAL PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
   entity_type TEXT NOT NULL,
   entity_id INTEGER NOT NULL,
-  student_no VARCHAR(64) NOT NULL,
+  student_no TEXT NOT NULL,
   office TEXT NOT NULL DEFAULT 'Registrar''s Office',
   expires_at TEXT NOT NULL,
   used_at TEXT,
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_qr_tokens_entity ON qr_tokens(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_qr_tokens_student ON qr_tokens(student_no);
 
 CREATE TABLE IF NOT EXISTS claim_receipts (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   request_id INTEGER NOT NULL,
-  student_no VARCHAR(64) NOT NULL,
+  student_no TEXT NOT NULL,
   entity_type TEXT NOT NULL,
   entity_id INTEGER NOT NULL,
   receipt_number TEXT NOT NULL UNIQUE,
@@ -205,9 +217,10 @@ CREATE TABLE IF NOT EXISTS claim_receipts (
   released_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_claim_receipts_request ON claim_receipts(request_id);
 
 CREATE TABLE IF NOT EXISTS pickup_appointments (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   office TEXT NOT NULL DEFAULT 'Registrar''s Office',
   date TEXT NOT NULL,
   time_slot TEXT NOT NULL,
@@ -216,10 +229,11 @@ CREATE TABLE IF NOT EXISTS pickup_appointments (
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_appointments_date ON pickup_appointments(date, time_slot);
 
 CREATE TABLE IF NOT EXISTS representative_auths (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  student_no VARCHAR(64) NOT NULL,
+  id SERIAL PRIMARY KEY,
+  student_no TEXT NOT NULL,
   representative_name TEXT NOT NULL,
   representative_id_number TEXT,
   document_authorization TEXT,
@@ -231,55 +245,26 @@ CREATE TABLE IF NOT EXISTS representative_auths (
   created_at TEXT NOT NULL,
   updated_at TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_representative_auths_student ON representative_auths(student_no);
 `;
 
 if (!process.env.DATABASE_URL) {
   console.warn(
-    "[db] DATABASE_URL is not set. The API needs a MySQL connection string, for example mysql://user:pass@127.0.0.1:3306/campusflow_db"
+    "[db] DATABASE_URL is not set. The API needs a PostgreSQL connection string, for example postgresql://user:pass@host:5432/dbname"
   );
 }
 
 db.exec(SCHEMA);
 
-// Indexes are created separately so a duplicate index on a later boot does
-// not abort the whole schema load.
-for (const statement of [
-  "CREATE INDEX idx_profile_pictures_user ON profile_pictures(user_id)",
-  "CREATE INDEX idx_profile_pictures_student ON profile_pictures(student_no)",
-  "CREATE INDEX idx_status_changes_entity ON status_changes(entity, entity_id)",
-  "CREATE INDEX idx_request_timeline_entity ON request_timeline(entity, entity_id)",
-  "CREATE INDEX idx_request_timeline_student ON request_timeline(student_no)",
-  "CREATE INDEX idx_notifications_user ON notifications(user_id)",
-  "CREATE INDEX idx_notifications_read ON notifications(read_at)",
-  "CREATE INDEX idx_document_requirements_doc_type ON document_requirements(doc_type)",
-  "CREATE INDEX idx_file_uploads_student ON file_uploads(student_no)",
-  "CREATE INDEX idx_file_uploads_document ON file_uploads(document_id)",
-  "CREATE INDEX idx_qr_tokens_entity ON qr_tokens(entity_type, entity_id)",
-  "CREATE INDEX idx_qr_tokens_student ON qr_tokens(student_no)",
-  "CREATE INDEX idx_claim_receipts_request ON claim_receipts(request_id)",
-  "CREATE INDEX idx_appointments_date ON pickup_appointments(date, time_slot)",
-  "CREATE INDEX idx_representative_auths_student ON representative_auths(student_no)",
-]) {
-  try {
-    db.exec(statement);
-  } catch (err) {
-    if (!/Duplicate key name|already exists|Duplicate index/i.test(String(err?.message || err))) throw err;
-  }
-}
-
 // Columns added to databases created by an earlier version of this app.
-for (const statement of [
-  "ALTER TABLE activity_log ADD COLUMN undo_id INT",
-  "ALTER TABLE documents ADD COLUMN reminder_sent_at TEXT",
-  "ALTER TABLE uniform_orders ADD COLUMN reminder_sent_at TEXT",
-]) {
-  try {
-    db.exec(statement);
-  } catch (err) {
-    if (!/Duplicate column|already exists/i.test(String(err?.message || err))) throw err;
-  }
-}
-console.log(`[db] connected to MySQL at ${databaseTarget()}`);
+db.exec(`
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS undo_id INTEGER;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT;
+ALTER TABLE uniform_orders ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT;
+ALTER TABLE qr_tokens ALTER COLUMN entity_id TYPE INTEGER USING entity_id::integer;
+ALTER TABLE claim_receipts ALTER COLUMN entity_id TYPE INTEGER USING entity_id::integer;
+`);
+console.log(`[db] connected to PostgreSQL at ${databaseTarget()}`);
 
 /* ------------------------------------------------------------------ */
 /* Transactions                                                        */
