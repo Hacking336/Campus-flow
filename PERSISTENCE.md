@@ -55,8 +55,8 @@ JSON file you can keep off the server.
 ## Rollback
 
 * **Code:** `git revert` the commit and redeploy; the API behaves as before.
-* **Back to the Java backend:** set the Render service `rootDir` to
-  `campusflow-java`, then deploy. The Java app re-seeds and deletes rows on boot.
+* **Back to an older version:** check out the commit you want, set it as the
+  deploy branch, and redeploy.
 * **Restore data:** follow "Restore a backup" above.
 
 ## Known limits
