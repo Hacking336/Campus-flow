@@ -23,24 +23,46 @@ function parseUrl(url) {
 const cfg = parseUrl(connectionString);
 
 let connectionPromise = null;
+async function ensureDatabase() {
+  if (!cfg.database) return;
+  const conn = await mysql.createConnection({
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    password: cfg.password,
+    multipleStatements: true,
+    charset: "utf8mb4",
+  });
+  try {
+    await conn.query(
+      `CREATE DATABASE IF NOT EXISTS \`${cfg.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+    );
+  } finally {
+    await conn.end().catch(() => {});
+  }
+}
+
 function getConnection() {
   if (!connectionPromise) {
-    connectionPromise = mysql.createConnection({
-      host: cfg.host,
-      port: cfg.port,
-      user: cfg.user,
-      password: cfg.password,
-      database: cfg.database,
-      multipleStatements: true,
-      charset: "utf8mb4",
-      typeCast: (field, next) => {
-        if (field.type === "LONGLONG" || field.type === "NEWDECIMAL") {
-          const value = field.string();
-          return value === null ? null : Number(value);
-        }
-        return next();
-      },
-    });
+    connectionPromise = (async () => {
+      await ensureDatabase();
+      return mysql.createConnection({
+        host: cfg.host,
+        port: cfg.port,
+        user: cfg.user,
+        password: cfg.password,
+        database: cfg.database,
+        multipleStatements: true,
+        charset: "utf8mb4",
+        typeCast: (field, next) => {
+          if (field.type === "LONGLONG" || field.type === "NEWDECIMAL") {
+            const value = field.string();
+            return value === null ? null : Number(value);
+          }
+          return next();
+        },
+      });
+    })();
   }
   return connectionPromise;
 }
