@@ -62,6 +62,27 @@ DATABASE_URL=postgresql://user:password@host:5432/campusflow npm run dev
 
 Tables are created automatically on boot, and demo records are seeded when the `students` table is empty.
 
+### See the tables with DBeaver (free database viewer)
+
+MySQL Workbench cannot open PostgreSQL. DBeaver Community is a free viewer that can.
+
+1. Download the Windows installer: https://dbeaver.io/files/dbeaver-ce-latest-x86_64-setup.exe
+2. Install it, and open **DBeaver**.
+3. Start the database first: `start.bat` or `npm run db:local`.
+4. In DBeaver, click **New Database Connection** and choose **PostgreSQL**.
+5. Type these values:
+
+   | Field | Value |
+   | --- | --- |
+   | Host | `127.0.0.1` |
+   | Port | `55432` |
+   | Database | `campusflow` |
+   | Username | `postgres` |
+   | Password | `postgres` |
+
+6. Click **Test Connection**, then **Finish**. The first test needs internet, because DBeaver downloads the PostgreSQL driver (about 1 MB). After that it works offline.
+7. Open **Databases → campusflow → Schemas → public → Tables**. Double-click a table to see its rows.
+
 ### VS Code extension for the live database
 
 - **PostgreSQL** by Microsoft — id `ms-ossdata.vscode-pgsql`
